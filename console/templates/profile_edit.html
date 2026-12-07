@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% block title %}{{ name }} · Profiles · CyberLake{% endblock %}
+{% block body %}
+<h1>Profile <span class="mono">{{ name }}</span> {% if version %}<small>v{{ version }}</small>{% else %}<small>new</small>{% endif %}</h1>
+<p class="muted">Runs as <span class="mono">{{ job }}</span>, writing the topic <span class="mono">{{ topic }}</span> and the table <span class="mono">{{ table }}</span>. Saving asks Flink to validate the job first.</p>
+
+<form method="post" id="profile">
+  <h2>Sources</h2>
+  <p class="checks">
+    {% set chosen = p.sources or [] %}
+    <label class="inline"><input type="checkbox" name="sources" value="{{ any_source }}" id="any-source" {{ 'checked' if any_source in chosen }}> <strong>ANY</strong> <span class="muted">(every source, including ones added later)</span></label>
+    {% for s in sources %}<label class="inline"><input type="checkbox" name="sources" value="{{ s }}" class="one-source" {{ 'checked' if s in chosen }}> <span class="mono">{{ s }}</span></label>{% endfor %}
+  </p>
+
+  <h2>Key <small>one field, or several for a composite key (joined in this order: {{ keys|join(', ') }})</small></h2>
+  <p class="checks">
+    {% for k in keys %}<label class="inline"><input type="checkbox" name="key_fields" value="{{ k }}" {{ 'checked' if k in (p.key_fields or []) }}> <span class="mono">{{ k }}</span></label>{% endfor %}
+  </p>
+
+  <h2>Period and lateness</h2>
+  <div class="grid2">
+    <label>Period (tumbling window, 5 seconds to 24 hours)
+      <span class="window-cell"><input name="window" type="number" min="1" value="{{ win }}" class="num" required>
+        <select name="window_unit">{% for u, l in [('s', 'seconds'), ('m', 'minutes'), ('h', 'hours')] %}<option value="{{ u }}" {{ 'selected' if win_unit == u }}>{{ l }}</option>{% endfor %}</select></span></label>
+    <label>Lateness tolerance (how long a period waits for late events, up to 1 hour)
+      <span class="window-cell"><input name="lateness" type="number" min="0" value="{{ late }}" class="num">
+        <select name="lateness_unit">{% for u, l in [('s', 'seconds'), ('m', 'minutes')] %}<option value="{{ u }}" {{ 'selected' if late_unit == u }}>{{ l }}</option>{% endfor %}</select></span></label>
+  </div>
+
+  <h2>Aggregation <small>one per profile: for another, add another profile</small></h2>
+  <div class="grid2">
+    <label>Method
+      <select name="aggregation" id="aggregation">
+        {% for a in aggregations %}<option {{ 'selected' if p.aggregation == a }}>{{ a }}</option>{% endfor %}
+        <option disabled>FIRST_SEEN (later)</option>
+      </select></label>
+    <label>Field <span class="muted small" id="field-hint"></span>
+      <select name="field" id="field" data-numeric="{{ numeric|join(',') }}" data-distinct="{{ distinct|join(',') }}" data-current="{{ p.field or '' }}"></select></label>
+  </div>
+
+  <p><label class="inline"><input type="checkbox" name="enabled" {{ 'checked' if p.enabled }}> <strong>On</strong> <span class="muted">(off: the next deploy stops its job)</span></label></p>
+
+  <div class="toolbar">
+    <button class="primary">Save new version</button>
+    <a href="{{ url_for('profiles') }}">Back</a>
+  </div>
+</form>
+<script>
+// The field list follows the method: none for COUNT, numeric fields for SUM/MIN/MAX,
+// any field for COUNT_DISTINCT. ANY excludes picking single sources, and back.
+const agg = document.getElementById("aggregation"), field = document.getElementById("field");
+const hint = document.getElementById("field-hint");
+function fields() {
+  const kind = agg.value === "COUNT" ? [] : (agg.value === "COUNT_DISTINCT" ? field.dataset.distinct : field.dataset.numeric).split(",");
+  const keep = field.value || field.dataset.current;
+  field.replaceChildren(...kind.map(f => new Option(f, f, false, f === keep)));
+  field.disabled = kind.length === 0;
+  hint.textContent = kind.length === 0 ? "(COUNT counts events: no field)" : agg.value === "COUNT_DISTINCT" ? "(any field)" : "(numeric)";
+}
+agg.addEventListener("change", fields); fields();
+const any = document.getElementById("any-source"), ones = [...document.querySelectorAll(".one-source")];
+any.addEventListener("change", () => { if (any.checked) ones.forEach(o => o.checked = false); });
+ones.forEach(o => o.addEventListener("change", () => { if (o.checked) any.checked = false; }));
+</script>
+{% endblock %}

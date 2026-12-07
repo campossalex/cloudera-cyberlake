@@ -1,0 +1,91 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}Home · CyberLake{% endblock %}
+{% block body %}
+{% macro row(o, subtitle, popular=False) %}
+<li class="obj" data-key="{{ o.key }}">
+  <a href="{{ o.href }}">
+    <span class="tile tile-{{ o.icon }}">{{ icon(o.icon) }}</span>
+    <span class="what">
+      <span class="name">
+        <span class="{{ '' if o.kind == 'rules' else 'mono' }}">{{ o.title }}</span>
+        <span class="fav-mark" aria-hidden="true">{{ icon("star", "wicon star") }}</span>
+        {% if popular %}<span class="pop" title="Popular in this workspace" aria-label="Popular in this workspace">{{ icon("bars", "wicon") }}</span>{% endif %}
+      </span>
+      <small>{{ o.label }}{% if subtitle %} · {{ subtitle }}{% endif %}</small>
+    </span>
+  </a>
+  <button type="button" class="fav" data-fav="{{ o.key }}" aria-pressed="false" title="Add to favourites"
+          aria-label="Favourite {{ o.title }}">{{ icon("star", "wicon") }}</button>
+</li>
+{% endmacro %}
+
+<h1 class="home-title">Get started</h1>
+<div class="started">
+  <div class="card">
+    <span class="tile big tile-source">{{ icon("source") }}</span>
+    <div><b>Onboard a source</b>
+      <p class="muted">Map a raw Kafka topic to the event envelope; its pipeline parses, enriches, scores and indexes it.</p>
+      <a href="{{ url_for('sources') }}">Add a source</a></div>
+  </div>
+  <div class="card">
+    <span class="tile big tile-profile">{{ icon("profile") }}</span>
+    <div><b>Build a profile</b>
+      <p class="muted">Aggregate scored events by key over a period: one source, several, or ANY.</p>
+      <a href="{{ url_for('profiles') }}">Create a profile</a></div>
+  </div>
+  <div class="card">
+    <span class="tile big tile-intel">{{ icon("intel") }}</span>
+    <div><b>Threat intel</b>
+      <p class="muted">Publish an indicator; apply it to past events retroactively, or re-enrich a time range on demand.</p>
+      <a href="{{ url_for('intel') }}">Publish an indicator</a></div>
+  </div>
+  {% if deployment.lakehouse_sql %}
+  <div class="card">
+    <span class="tile big tile-table">{{ icon("explore") }}</span>
+    <div><b>Query the lakehouse</b>
+      <p class="muted">SQL over every stage through Trino: raw, scored, profiles.</p>
+      <a href="{{ url_for('explore') }}">Open Explore</a>{% if links.get('CloudBeaver') %} · <a href="{{ links['CloudBeaver'] }}" target="_blank" rel="noopener">CloudBeaver</a>{% endif %}</div>
+  </div>
+  {% endif %}
+  {% if links.get('Grafana') %}
+  <div class="card">
+    <span class="tile big tile-popular">{{ icon("chart") }}</span>
+    <div><b>Dashboards</b>
+      <p class="muted">The Cybersec overview in Grafana: volume, scores, threat-intel hits and profiles, refreshed every minute.</p>
+      <a href="{{ links['Grafana'] }}" target="_blank" rel="noopener">Open Grafana</a></div>
+  </div>
+  {% endif %}
+</div>
+
+<p class="health">
+  <a href="{{ url_for('pipelines') }}">{{ icon("pipelines") }} Pipelines</a>
+  {% if health.error %}<span class="error">Flink did not answer: {{ health.error[:120] }}</span>
+  {% else %}
+  <span class="state running">{{ health.running }} running</span>
+  {% if health.failing %}<span class="state failing">{{ health.failing }} failing</span>{% endif %}
+  {% if health.not_deployed %}<span class="muted">{{ health.not_deployed }} not deployed</span>{% endif %}
+  {% endif %}
+</p>
+
+<div class="panels">
+  <section class="panel" aria-labelledby="recents-h">
+    <h2 id="recents-h"><span class="tile tile-recent">{{ icon("recent") }}</span>Recents</h2>
+    <ul class="objs" id="recents">
+      {% for o in recents %}{{ row(o, o.ago, o.key in popular_keys) }}
+      {% else %}<li class="empty muted">Nothing opened yet in this browser. Sources, profiles, rules, job SQL and the tables you query in Explore appear here.</li>{% endfor %}
+    </ul>
+    {% if recents|length >= 15 and more != 'recents' %}<a class="more" href="{{ url_for('home', more='recents') }}">View more</a>{% endif %}
+  </section>
+
+  <section class="panel" aria-labelledby="popular-h">
+    <h2 id="popular-h"><span class="tile tile-popular">{{ icon("bars") }}</span>Popular
+      <span class="info" tabindex="0" title="{{ 'Nothing has been opened yet: these are the configured sources and profiles.' if seeded else 'What everyone using this console opened most in the last 30 days.' }}">{{ icon("info") }}</span></h2>
+    <ul class="objs">
+      {% for o in popular %}{{ row(o, (o.opens ~ ' open' ~ ('' if o.opens == 1 else 's')) if o.opens else '') }}
+      {% else %}<li class="empty muted">Nothing yet.</li>{% endfor %}
+    </ul>
+    {% if popular|length >= 15 and more != 'popular' %}<a class="more" href="{{ url_for('home', more='popular') }}">View more</a>{% endif %}
+  </section>
+</div>
+{% endblock %}

@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}Profiles · CyberLake{% endblock %}
+{% block body %}
+<h1>Profiles</h1>
+<p class="lead">A profile reads one source, several, or <span class="mono">ANY</span>; groups their scored events by one or more key fields over a tumbling period, waiting a lateness tolerance for late events; and computes one aggregation per key and period. For a second aggregation over the same sources, add a second profile. Each profile is its own Flink job; all of them write the Kafka topic <span class="mono">{{ topic }}</span> and the Iceberg table <span class="mono">{{ table }}</span> (partitioned by profile), each row naming its profile and settings next to the fixed aggregates.</p>
+
+<table>
+  <thead><tr><th>Profile</th><th>Sources</th><th>Key</th><th>Period</th><th>Lateness</th><th>Aggregation</th><th>Version</th><th></th></tr></thead>
+  <tbody>
+  {% for p in profiles %}
+  <tr class="{{ '' if p.enabled else 'off' }}">
+    <td><a href="{{ url_for('profile_edit', name=p.name) }}" class="mono"><strong>{{ p.name }}</strong></a>{% if not p.enabled %} <span class="muted">(off)</span>{% endif %}</td>
+    <td class="mono small">{{ p.sources_label }}</td>
+    <td class="mono small">{{ p.key_label }}</td>
+    <td class="mono">{{ p.window }}</td>
+    <td class="mono">{{ p.lateness }}</td>
+    <td class="mono small">{{ p.aggregation }}{% if p.field %} {{ p.field }}{% endif %}</td>
+    <td>v{{ p.version }}</td>
+    <td class="actions"><a href="{{ url_for('explore', sql="SELECT window_start, profile_key, value, events FROM profiles.all_profiles WHERE profile = '" ~ p.name ~ "' ORDER BY window_start DESC, value DESC LIMIT 50") }}">results</a></td>
+  </tr>
+  {% else %}<tr><td colspan="8" class="muted">No profiles yet.</td></tr>{% endfor %}
+  </tbody>
+</table>
+
+<form method="post" action="{{ url_for('profile_new') }}" class="toolbar">
+  <input name="name" placeholder="new_profile_name" required class="mono" aria-label="New profile name">
+  <button class="primary">+ New profile</button>
+  <span class="muted small">Then choose its sources, key fields, period, lateness and aggregation.</span>
+</form>
+<p class="muted small">FIRST_SEEN (whether a key is new, from first/last-seen times in HBase) is not available yet. COUNT_DISTINCT is exact here; the toolkit estimates it with a sketch.</p>
+{% endblock %}

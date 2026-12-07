@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block body %}
+<h1>Global rules <small>v{{ version }}</small></h1>
+<p class="lead">Each rule is a Flink SQL condition and the score it adds. Global rules run in <strong>every</strong> source's pipeline, together with that source's own rules. An event's <span class="mono">cyberscore</span> is the sum of the rules it matches, capped at 100. Saving checks the rules against every source's pipeline, then creates a new version; then <a href="{{ url_for('pipelines') }}">restart all source pipelines</a> to apply it.</p>
+<p class="muted">Use the envelope fields: {% for f in fields %}<span class="mono">{{ f }}</span>{{ ', ' if not loop.last }}{% endfor %}.
+For a field only some sources have, use the map, which is empty elsewhere: <span class="mono">attributes['qtype'] = 'TXT'</span>. A rule that names a source's own column belongs on that <a href="{{ url_for('sources') }}">source</a>.</p>
+{% macro rule_row(i, r, saved) %}
+    <tr>
+      <td><input type="checkbox" name="enabled_{{ i }}" {{ 'checked' if r.enabled }} aria-label="Rule on"></td>
+      <td><input name="name_{{ i }}" value="{{ r.name or '' }}" class="mono" placeholder="new_rule" aria-label="Rule name"></td>
+      <td><input name="condition_{{ i }}" value="{{ r.condition or '' }}" class="mono wide" placeholder="dst_port = 3389" aria-label="Condition"></td>
+      <td><input name="score_{{ i }}" value="{{ r.score|int if r.score is defined else '' }}" type="number" step="any" class="num" placeholder="10" aria-label="Score"></td>
+      <td class="row-ctl">{% if saved %}<input type="checkbox" name="delete_{{ i }}" aria-label="Delete {{ r.name }}">{% else %}<button type="button" class="remove-row" data-remove-row aria-label="Remove this row">×</button>{% endif %}</td>
+    </tr>
+{% endmacro %}
+<form method="post">
+  <input type="hidden" name="count" data-row-count="grule" value="{{ rules|length if rules else 1 }}">
+  <table class="form">
+    <thead><tr><th>On</th><th>Name</th><th>Condition</th><th>Score</th><th>Delete</th></tr></thead>
+    <tbody data-rows="grule">
+    {% for r in rules %}{{ rule_row(loop.index0, r, True) }}{% else %}{{ rule_row(0, {'enabled': True}, False) }}{% endfor %}
+    </tbody>
+  </table>
+  <template data-row-template="grule">{{ rule_row('__i__', {'enabled': True}, False) }}</template>
+  <button type="button" class="add-row" data-add-row="grule">+ Add rule</button>
+  <div class="toolbar"><button class="primary">Save new version</button></div>
+</form>
+{% endblock %}

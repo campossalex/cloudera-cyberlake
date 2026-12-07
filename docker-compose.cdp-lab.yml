@@ -1,0 +1,115 @@
+# A lab for the cdp profile, without a CDP cluster: the console runs with CYBER_PROFILE=cdp
+# against a real Hive Metastore (3.1.3, the line CDP 7.3.2 ships), with the Iceberg warehouse
+# on a shared volume in place of HDFS. Kafka (Redpanda), Flink and HBase are the Docker ones.
+#
+#   ./scripts/cdp-lab.sh up      stop the oss console and jobs, start this lab (console :8091)
+#   ./scripts/cdp-lab.sh down    stop the lab's jobs and services; ./start.sh brings oss back
+#
+# It overrides the Flink services to load the Flink Hive connector (lib-cdp-lab/) and mount
+# the warehouse at the same path everywhere: Flink writes data and metadata files there,
+# and the metastore records each table's location in it.
+
+services:
+  hive-metastore:
+    image: apache/hive:3.1.3
+    hostname: hive-metastore
+    # The metastore (uid 1000) creates each table's directory; Flink (uid 9999) writes the
+    # data inside. On a cluster the warehouse must likewise be writable by the Flink user.
+    entrypoint: ["bash", "-c", "umask 0000 && exec /entrypoint.sh"]
+    environment:
+      SERVICE_NAME: metastore          # embedded Derby; the schema is created on first start
+      SERVICE_OPTS: "-Xmx512m -Dhive.metastore.warehouse.dir=file:///warehouse/hive"
+    volumes:
+      - lab-warehouse:/warehouse
+    depends_on:
+      lab-warehouse-init: {condition: service_completed_successfully}
+    # Only on the lab network: the Hive client turns the metastore's address into its
+    # canonical hostname, which in Docker is <container>.<network>, and Compose's default
+    # network name (cybersec-tk_cyber-net) has an underscore, which a URI host cannot have
+    # ("Illegal character in hostname"). A real cluster has proper DNS names.
+    networks: [cyberlab]
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c '</dev/tcp/localhost/9083'"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+
+  # Flink runs as uid 9999 and the metastore as 1000: both write the warehouse.
+  lab-warehouse-init:
+    image: busybox:1.36
+    command: ["sh", "-c", "mkdir -p /warehouse/hive /warehouse/cyber && chmod -R 777 /warehouse"]
+    volumes:
+      - lab-warehouse:/warehouse
+
+  jobmanager:
+    networks: [cyber-net, cyberlab]
+    command:
+      - -c
+      - "mkdir -p /tmp/flink-checkpoints/savepoints; chown -R flink:flink /tmp/flink-checkpoints; cp /opt/flink/lib/extra/*.jar /opt/flink/lib-lab/*.jar /opt/flink/lib/; /docker-entrypoint.sh jobmanager"
+    volumes:
+      - ./lib-cdp-lab:/opt/flink/lib-lab:ro
+      - lab-warehouse:/warehouse
+
+  taskmanager:
+    networks: [cyber-net, cyberlab]
+    command:
+      - -c
+      - "chown -R flink:flink /tmp/flink-checkpoints; cp /opt/flink/lib/extra/*.jar /opt/flink/lib-lab/*.jar /opt/flink/lib/; /docker-entrypoint.sh taskmanager"
+    volumes:
+      - ./lib-cdp-lab:/opt/flink/lib-lab:ro
+      - lab-warehouse:/warehouse
+
+  sql-gateway:
+    networks: [cyber-net, cyberlab]
+    command:
+      - -c
+      - |
+        cp /opt/flink/lib/extra/*.jar /opt/flink/lib-lab/*.jar /opt/flink/lib/
+        grep -q '^rest.address: jobmanager' /opt/flink/conf/config.yaml || \
+          printf '\n%s\n' "$$FLINK_CLIENT_CONF" >> /opt/flink/conf/config.yaml
+        exec /opt/flink/bin/sql-gateway.sh start-foreground \
+          -Dsql-gateway.endpoint.rest.address=0.0.0.0 \
+          -Dsql-gateway.endpoint.rest.port=8083 \
+          -Dsql-gateway.session.idle-timeout=30min \
+          -Dexecution.target=remote
+    volumes:
+      - ./lib-cdp-lab:/opt/flink/lib-lab:ro
+      - lab-warehouse:/warehouse
+
+  # The console in the cdp profile: every endpoint as it would be set for a CDP cluster.
+  console-cdp:
+    image: python:3.11-slim
+    hostname: console-cdp
+    environment:
+      TZ: UTC
+      PYTHONUNBUFFERED: "1"
+      CYBER_PROFILE: cdp
+      CONSOLE_DB: postgresql://lakekeeper:lakekeeper@catalog-db:5432/cyber_cdp
+      GATEWAY_URL: http://sql-gateway:8083
+      FLINK_URL: http://jobmanager:8081
+      KAFKA_BOOTSTRAP: redpanda:9092
+      HBASE_ZK_QUORUM: zookeeper:2181
+      HBASE_ZNODE_PARENT: /hbase
+      HBASE_REST_URL: http://hbase:8070
+      HIVE_METASTORE_URI: thrift://hive-metastore:9083
+      ICEBERG_WAREHOUSE: file:///warehouse/cyber
+      LINK_FLINK: http://localhost:8081
+      LINK_KAFKA: http://localhost:8082
+      LINK_HBASE: http://localhost:16010
+    depends_on:
+      hive-metastore: {condition: service_healthy}
+      sql-gateway: {condition: service_healthy}
+    volumes: ["./console:/app:ro"]
+    working_dir: /app
+    command: bash -c "pip install -q --root-user-action=ignore -r requirements.txt && python3 app.py"
+    ports: ["8091:8090"]
+    networks: [cyber-net]
+    restart: on-failure
+
+networks:
+  cyberlab:
+    name: cyberlab
+
+volumes:
+  lab-warehouse:

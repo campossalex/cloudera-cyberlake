@@ -1,0 +1,480 @@
+name: cybersec-tk
+
+# Cybersec toolkit prototype: a self-service security data pipeline on open source.
+#
+# Per source (proxy, netflow, dns…), each its own set of Flink jobs:
+#   raw.<source> ─ pipeline (parse → enrich → score → index) ─► Iceberg parsed.<source>, enriched.<source>
+#                │                    ▲ HBase lookups     └──► Kafka scored.<source> ─ profile (optional)
+#                └ archive (optional) ─► Iceberg raw.<source>
+# Shared:
+#   ti.updates ─ ti-ingest ─► HBase `enrichment` (current) + Iceberg threatintel.indicator_history (every version)
+#   scored.* ─ cross-source profiles ─► Iceberg profiles.cross_<name>;  views {parsed,enriched}.all_sources
+#   Iceberg tables: catalog cyberlake, one schema per stage (raw, parsed, enriched, profiles,
+#   threatintel, ondemand); see README "The lakehouse: one schema per stage".
+#
+#   cyber-console (http://localhost:8090) generates every job's SQL from versioned
+#   configuration, creates the Iceberg tables through Trino, and deploys through the Flink
+#   SQL Gateway and REST API.
+#
+# Prerequisites: ./start.sh (downloads the JARs into ./lib, builds the HBase image, starts).
+#
+# Host ports:
+#   8090 cyber-console     8081 Flink UI        8083 SQL Gateway    8082 Redpanda Console
+#   19092 Kafka (external) 18082 Kafka HTTP proxy                   9000/9001 MinIO API/console
+#   8181 Lakekeeper (/ui)  8080 Trino           16010 HBase master UI (ZooKeeper stays internal)
+#   8978 CloudBeaver (SQL on Trino)
+
+# Java 11, not 17: the HBase connector shades a ZooKeeper 3.4 client that cannot resolve
+# hostnames on JDK 14+ (ZOOKEEPER-3779: it parses "host/<unresolved>:port"), so the
+# triage lookups hang with CONNECTIONLOSS on Java 17.
+x-flink-image: &flink-image apache/flink:1.20-java11
+
+x-aws-env: &aws-env
+  AWS_ACCESS_KEY_ID: admin
+  AWS_SECRET_ACCESS_KEY: password
+  AWS_REGION: us-east-1
+
+# Appended to config.yaml by the SQL Gateway, which never runs /docker-entrypoint.sh.
+# Checkpointing is set here on purpose: it is baked into each job by whoever submits it,
+# and Iceberg commits only on checkpoints.
+x-flink-client-conf: &flink-client-conf |
+  jobmanager.rpc.address: jobmanager
+  rest.address: jobmanager
+  rest.port: 8081
+  table.local-time-zone: UTC
+  execution.checkpointing.interval: 30s
+  state.backend.type: hashmap
+  state.checkpoints.dir: file:///tmp/flink-checkpoints
+  state.savepoints.dir: file:///tmp/flink-checkpoints/savepoints
+  restart-strategy.type: exponential-delay
+  restart-strategy.exponential-delay.initial-backoff: 10s
+  restart-strategy.exponential-delay.max-backoff: 2min
+
+services:
+
+  # ── Object storage and the Iceberg REST catalog ──────────────────────────────
+
+  minio:
+    image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z
+    hostname: minio
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: admin
+      MINIO_ROOT_PASSWORD: password
+      TZ: UTC
+    ports: ["9000:9000", "9001:9001"]
+    volumes: [minio-data:/data]
+    networks: [cyber-net]
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
+  minio-init:
+    image: pgsty/mc:RELEASE.2026-09-16T00-00-00Z
+    depends_on:
+      minio: {condition: service_healthy}
+    entrypoint: /bin/sh
+    command:
+      - -c
+      - >
+        mc alias set local http://minio:9000 admin password &&
+        mc mb --ignore-existing local/warehouse &&
+        echo 'Bucket s3://warehouse ready.'
+    networks: [cyber-net]
+
+  # Lakekeeper's metadata, and the console's configuration (database `cyber`).
+  catalog-db:
+    image: postgres:17
+    hostname: catalog-db
+    environment:
+      POSTGRES_USER: lakekeeper
+      POSTGRES_PASSWORD: lakekeeper
+      POSTGRES_DB: lakekeeper
+      TZ: UTC
+    volumes:
+      - catalog-db-data:/var/lib/postgresql/data
+      - ./postgres/init-cyber.sql:/docker-entrypoint-initdb.d/01_cyber.sql:ro
+    networks: [cyber-net]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h catalog-db -U lakekeeper -d lakekeeper"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
+  lakekeeper-migrate:
+    image: quay.io/lakekeeper/catalog:v0.13.5
+    restart: "no"
+    command: ["migrate"]
+    environment: &lakekeeper-env
+      LAKEKEEPER__PG_ENCRYPTION_KEY: demo-key-not-secure
+      LAKEKEEPER__PG_DATABASE_URL_READ: postgresql://lakekeeper:lakekeeper@catalog-db:5432/lakekeeper
+      LAKEKEEPER__PG_DATABASE_URL_WRITE: postgresql://lakekeeper:lakekeeper@catalog-db:5432/lakekeeper
+      RUST_LOG: info
+    depends_on:
+      catalog-db: {condition: service_healthy}
+    networks: [cyber-net]
+
+  lakekeeper:
+    image: quay.io/lakekeeper/catalog:v0.13.5
+    hostname: lakekeeper
+    command: ["serve"]
+    environment: *lakekeeper-env
+    ports: ["8181:8181"]
+    depends_on:
+      lakekeeper-migrate: {condition: service_completed_successfully}
+    networks: [cyber-net]
+    healthcheck:
+      test: ["CMD", "/home/nonroot/lakekeeper", "healthcheck"]
+      interval: 5s
+      timeout: 10s
+      retries: 20
+      start_period: 10s
+
+  # Accept the terms of use, then create the `cyberlake` warehouse on s3://warehouse.
+  # A second run gets a 4xx for each, which is harmless (curl exits 0 without -f).
+  lakekeeper-bootstrap:
+    image: curlimages/curl:8.11.1
+    restart: "no"
+    depends_on:
+      lakekeeper: {condition: service_healthy}
+    command: ["-sS", "-X", "POST", "http://lakekeeper:8181/management/v1/bootstrap",
+              "-H", "Content-Type: application/json", "--data", '{"accept-terms-of-use": true}']
+    networks: [cyber-net]
+
+  lakekeeper-warehouse:
+    image: curlimages/curl:8.11.1
+    restart: "no"
+    depends_on:
+      lakekeeper-bootstrap: {condition: service_completed_successfully}
+      minio-init: {condition: service_completed_successfully}
+    volumes:
+      - ./lakekeeper/create-warehouse.json:/tmp/create-warehouse.json:ro
+    command: ["-sS", "-X", "POST", "http://lakekeeper:8181/management/v1/warehouse",
+              "-H", "Content-Type: application/json", "--data", "@/tmp/create-warehouse.json"]
+    networks: [cyber-net]
+
+  trino:
+    image: trinodb/trino:483
+    hostname: trino
+    environment: {TZ: UTC}
+    # Memory: the image's defaults size the heap at 80% of what the container sees, plus a
+    # 256 MB code cache. Uncapped that is 80% of the whole Docker VM, and Trino was
+    # OOM-killed when Grafana's ~20 panels queried at once (Flink, HBase and the rest hold
+    # ~6.4 GB of 8); capped at 1.5 GB with those defaults, heap + native memory still went
+    # over. Now: 1.5 GB, heap 50% (trino/etc/jvm.config), per-query limits
+    # (trino/etc/config.properties).
+    mem_limit: 1536m
+    ports: ["8080:8080"]
+    volumes:
+      - ./trino/catalog/cyberlake.properties:/etc/trino/catalog/cyberlake.properties:ro
+      - ./trino/etc/jvm.config:/etc/trino/jvm.config:ro
+      - ./trino/etc/config.properties:/etc/trino/config.properties:ro
+    depends_on:
+      lakekeeper-warehouse: {condition: service_completed_successfully}
+    networks: [cyber-net]
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/v1/info"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
+
+  # ── Kafka (Redpanda), with its HTTP proxy for the console and the generator ──
+
+  redpanda:
+    image: redpandadata/redpanda:v24.3.7
+    hostname: redpanda
+    command:
+      - redpanda
+      - start
+      - --node-id=0
+      - --kafka-addr=internal://0.0.0.0:9092,external://0.0.0.0:19092
+      - --advertise-kafka-addr=internal://redpanda:9092,external://localhost:19092
+      - --pandaproxy-addr=internal://0.0.0.0:8082,external://0.0.0.0:18082
+      - --advertise-pandaproxy-addr=internal://redpanda:8082,external://localhost:18082
+      - --rpc-addr=redpanda:33145
+      - --advertise-rpc-addr=redpanda:33145
+      - --smp=1
+      - --memory=1G
+      - --mode=dev-container
+      - --default-log-level=warn
+    ports: ["19092:19092", "18082:18082"]
+    networks: [cyber-net]
+    healthcheck:
+      test: ["CMD", "rpk", "cluster", "info"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+  # One partition per topic: event-time windows in the profile jobs advance only when every
+  # partition has data, and the generator writes a steady single stream per source.
+  # scored.<source> for a source added later is created on first write (dev-container mode).
+  # `profiles` is created here, not on first write: cyber.dashboards subscribes to it at start
+  # and fails until it exists (seen on a fresh stack).
+  redpanda-init:
+    image: redpandadata/redpanda:v24.3.7
+    depends_on:
+      redpanda: {condition: service_healthy}
+    entrypoint:
+      - /bin/sh
+      - -c
+      - >
+        for t in raw.proxy raw.netflow raw.dns raw.firewall iot_devices.sensors iot_devices.gateways scored.proxy scored.netflow scored.dns scored.iot_devices ti.updates profiles; do
+          rpk topic create $$t --brokers redpanda:9092 --partitions 1 || true;
+        done && echo 'Topics ready.'
+    networks: [cyber-net]
+
+  # ── CloudBeaver: a SQL IDE in the browser, on Trino ───────────────────────────
+  # As in Streamhouse: the Trino connection is pre-created through
+  # conf/initial-data-sources.conf, which the image reads only when it initialises a fresh
+  # workspace (not workspace/GlobalConfiguration/.dbeaver/data-sources.json: the workspace
+  # volume would hide a file mounted there). To change it later: docker compose down,
+  # docker volume rm cybersec-tk_cloudbeaver-workspace, up again.
+  cloudbeaver:
+    image: dbeaver/cloudbeaver:26.2.1
+    hostname: cloudbeaver
+    environment:
+      TZ: UTC
+      CB_SERVER_NAME: "cyberlake"
+      CB_SERVER_URL: "http://localhost:8978"
+      # Skips the first-run setup wizard.
+      CB_ADMIN_NAME: cbadmin
+      CB_ADMIN_PASSWORD: Admin123
+      # Without this the pre-created connection exists but is invisible to the anonymous
+      # user everyone arrives as.
+      CLOUDBEAVER_APP_GRANT_CONNECTIONS_ACCESS_TO_ANONYMOUS_TEAM: "true"
+      CLOUDBEAVER_APP_SUPPORTS_CUSTOM_CONNECTIONS: "true"
+    ports: ["8978:8978"]
+    volumes:
+      - ./cloudbeaver/data-sources.json:/opt/cloudbeaver/conf/initial-data-sources.conf:ro
+      - cloudbeaver-workspace:/opt/cloudbeaver/workspace
+    depends_on:
+      trino: {condition: service_healthy}
+    networks: [cyber-net]
+
+  # ── Grafana: the "Cybersec overview" dashboard ───────────────────────────────
+  # Reads the lakehouse through Trino with the Trino data source plugin (downloaded on
+  # first start, kept in the grafana-data volume). Data source and dashboard are
+  # provisioned from ./grafana; no login. Opens on the dashboard.
+  grafana:
+    image: grafana/grafana:11.3.0
+    hostname: grafana
+    environment:
+      TZ: UTC
+      GF_INSTALL_PLUGINS: trino-datasource
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Admin
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/cyber_overview.json
+    ports: ["3000:3000"]
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    depends_on:
+      trino: {condition: service_healthy}
+    networks: [cyber-net]
+
+  redpanda-console:
+    image: redpandadata/console:v2.7.2
+    environment:
+      KAFKA_BROKERS: redpanda:9092
+    ports: ["8082:8080"]
+    depends_on:
+      redpanda: {condition: service_healthy}
+    networks: [cyber-net]
+
+  # ── HBase: live enrichment lookups ───────────────────────────────────────────
+  # Flink's HBase connector finds the region server through ZooKeeper (zookeeper:2181).
+
+  zookeeper:
+    image: zookeeper:3.9.1
+    hostname: zookeeper
+    environment:
+      ZOO_MY_ID: 1
+      ZOO_SERVERS: "server.1=zookeeper:2888:3888;2181"
+    networks: [cyber-net]
+    healthcheck:
+      test: ["CMD", "zkServer.sh", "status"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  hbase:
+    build: ./hbase
+    image: cybersec-tk/hbase:2.5.10
+    hostname: hbase
+    environment: {TZ: UTC}
+    ports: ["16010:16010"]
+    volumes: [hbase-data:/data]
+    depends_on:
+      zookeeper: {condition: service_healthy}
+    networks: [cyber-net]
+    healthcheck:
+      test: ["CMD", "test", "-f", "/tmp/hbase-ready"]
+      interval: 5s
+      timeout: 3s
+      retries: 60
+      start_period: 20s
+
+  # ── Flink session cluster and SQL Gateway ────────────────────────────────────
+
+  jobmanager:
+    image: *flink-image
+    hostname: jobmanager
+    entrypoint: /bin/sh
+    command:
+      - -c
+      - "mkdir -p /tmp/flink-checkpoints/savepoints; chown -R flink:flink /tmp/flink-checkpoints; cp /opt/flink/lib/extra/*.jar /opt/flink/lib/; /docker-entrypoint.sh jobmanager"
+    environment:
+      TZ: UTC
+      <<: *aws-env
+      FLINK_PROPERTIES: |
+        jobmanager.rpc.address: jobmanager
+        # The whole stack shares one Docker VM (8 GB by default): every JVM is sized so the
+        # total fits, or the kernel OOM-kills the biggest (the TaskManager, seen 2026-12-01).
+        jobmanager.memory.process.size: 1024m
+        taskmanager.numberOfTaskSlots: 32
+        parallelism.default: 1
+        table.local-time-zone: UTC
+        rest.port: 8081
+        rest.address: 0.0.0.0
+        state.backend.type: hashmap
+        state.checkpoints.dir: file:///tmp/flink-checkpoints
+        state.savepoints.dir: file:///tmp/flink-checkpoints/savepoints
+        execution.checkpointing.interval: 30s
+        classloader.check-leaked-classloader: false
+    ports: ["8081:8081"]
+    volumes:
+      - ./lib:/opt/flink/lib/extra:ro
+      - flink-checkpoints:/tmp/flink-checkpoints
+    networks: [cyber-net]
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://jobmanager:8081/overview"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+      start_period: 30s
+
+  taskmanager:
+    image: *flink-image
+    hostname: taskmanager
+    entrypoint: /bin/sh
+    command:
+      - -c
+      - "chown -R flink:flink /tmp/flink-checkpoints; cp /opt/flink/lib/extra/*.jar /opt/flink/lib/; /docker-entrypoint.sh taskmanager"
+    environment:
+      TZ: UTC
+      <<: *aws-env
+      FLINK_PROPERTIES: |
+        jobmanager.rpc.address: jobmanager
+        taskmanager.numberOfTaskSlots: 32
+        parallelism.default: 1
+        table.local-time-zone: UTC
+        taskmanager.memory.process.size: ${TM_PROCESS_SIZE:-3g}
+        taskmanager.memory.managed.fraction: 0.1
+        taskmanager.memory.framework.off-heap.size: 512m
+        state.backend.type: hashmap
+        state.checkpoints.dir: file:///tmp/flink-checkpoints
+        classloader.check-leaked-classloader: false
+    depends_on:
+      jobmanager: {condition: service_healthy}
+    volumes:
+      - ./lib:/opt/flink/lib/extra:ro
+      - flink-checkpoints:/tmp/flink-checkpoints
+    networks: [cyber-net]
+    restart: unless-stopped
+
+  sql-gateway:
+    image: *flink-image
+    hostname: sql-gateway
+    environment:
+      TZ: UTC
+      <<: *aws-env
+      FLINK_CLIENT_CONF: *flink-client-conf
+      # Without a limit its JVM took 1 GB of the shared Docker VM; it only plans statements.
+      FLINK_ENV_JAVA_OPTS_SQL_GATEWAY: "-Xmx512m"
+    entrypoint: /bin/sh
+    command:
+      - -c
+      - |
+        cp /opt/flink/lib/extra/*.jar /opt/flink/lib/
+        grep -q '^rest.address: jobmanager' /opt/flink/conf/config.yaml || \
+          printf '\n%s\n' "$$FLINK_CLIENT_CONF" >> /opt/flink/conf/config.yaml
+        exec /opt/flink/bin/sql-gateway.sh start-foreground \
+          -Dsql-gateway.endpoint.rest.address=0.0.0.0 \
+          -Dsql-gateway.endpoint.rest.port=8083 \
+          -Dsql-gateway.session.idle-timeout=30min \
+          -Dexecution.target=remote
+    ports: ["8083:8083"]
+    depends_on:
+      jobmanager: {condition: service_healthy}
+    volumes:
+      - ./lib:/opt/flink/lib/extra:ro
+    networks: [cyber-net]
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8083/v1/info"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+      start_period: 20s
+
+  # ── The self-service console ─────────────────────────────────────────────────
+
+  console:
+    image: python:3.11-slim
+    hostname: console
+    environment:
+      TZ: UTC
+      PYTHONUNBUFFERED: "1"
+      CONSOLE_DB: postgresql://lakekeeper:lakekeeper@catalog-db:5432/cyber
+      GATEWAY_URL: http://sql-gateway:8083
+      FLINK_URL: http://jobmanager:8081
+      TRINO_HOST: trino
+      PANDAPROXY_URL: http://redpanda:8082
+      HBASE_REST_URL: http://hbase:8070
+    depends_on:
+      catalog-db: {condition: service_healthy}
+      sql-gateway: {condition: service_healthy}
+      hbase: {condition: service_healthy}
+      redpanda-init: {condition: service_completed_successfully}
+      lakekeeper-warehouse: {condition: service_completed_successfully}
+    volumes: ["./console:/app:ro"]
+    working_dir: /app
+    command: bash -c "pip install -q --root-user-action=ignore -r requirements.txt && python3 app.py"
+    ports: ["8090:8090"]
+    networks: [cyber-net]
+    restart: on-failure
+
+  # ── Synthetic security events ────────────────────────────────────────────────
+
+  datagen:
+    image: python:3.11-slim
+    environment:
+      TZ: UTC
+      PYTHONUNBUFFERED: "1"
+      PANDAPROXY_URL: http://redpanda:8082
+      EVENTS_PER_SECOND: "${EVENTS_PER_SECOND:-5}"
+    depends_on:
+      redpanda-init: {condition: service_completed_successfully}
+    volumes: ["./datagen:/app:ro"]
+    working_dir: /app
+    command: bash -c "pip install -q --root-user-action=ignore -r requirements.txt && python3 generator.py"
+    networks: [cyber-net]
+    restart: on-failure
+
+networks:
+  cyber-net:
+
+volumes:
+  minio-data:
+  catalog-db-data:
+  hbase-data:
+  flink-checkpoints:
+  cloudbeaver-workspace:
+  grafana-data:

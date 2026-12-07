@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block title %}Diagram · CyberLake{% endblock %}
+{% block main_class %}wide{% endblock %}
+{% block body %}
+<h1>Diagram</h1>
+<p class="lead">Every stage as a Flink job, joined to the Kafka topics, HBase table and Iceberg tables it reads and writes, one band per source. Pick one source to see only its jobs and the shared parts it uses. A running job's edges move; click a job for its SQL, a table to query it, a topic to open it in Redpanda Console.</p>
+
+<div class="toolbar">
+  <label for="sourcePick">View</label>
+  <select id="sourcePick" aria-label="Diagram view: all sources or one source">
+    <option value="" {{ 'selected' if not selected }}>All sources</option>
+    {% for s in sources %}<option value="{{ s }}" {{ 'selected' if s == selected }}>Source: {{ s }}</option>{% endfor %}
+  </select>
+  <label><input type="checkbox" id="showOff"> Show switched-off stages</label>
+  <span class="spacer"></span>
+  <span class="muted small" id="dstatus" role="status">Loading…</span>
+</div>
+<div id="dflash"></div>
+<div class="diagram" id="diagram"></div>
+
+<div class="dlegend" aria-label="Legend">
+  <span><i class="lg-box running"></i>running</span>
+  <span><i class="lg-box starting"></i>starting</span>
+  <span><i class="lg-box failing"></i>failing</span>
+  <span><i class="lg-box idle"></i>stopped, not deployed or off</span>
+  <span><i class="lg-line data"></i>data</span>
+  <span><i class="lg-line lookup"></i>lookup (HBase)</span>
+  <span><i class="lg-line pattern"></i>topic pattern <span class="mono">scored.*</span></span>
+  <span class="lg-sep"></span>
+  <span><i class="lg-tech kafka"></i>Kafka</span>
+  <span><i class="lg-tech flink"></i>Flink</span>
+  <span><i class="lg-tech iceberg"></i>Iceberg</span>
+  <span><i class="lg-tech hbase"></i>HBase</span>
+  <span><i class="lg-tech postgres"></i>PostgreSQL</span>
+</div>
+
+<script>
+  window.DIAGRAM = {
+    api: "{{ url_for('diagram_api') }}",
+    sql: "{{ url_for('show_sql', job_name='JOB') }}",
+    explore: "{{ url_for('explore') }}",
+    intel: "{{ url_for('intel') }}",
+    source: "{{ url_for('source_edit', name='SRC') }}",
+  };
+</script>
+<script src="{{ url_for('static', filename='diagram.js') }}"></script>
+{% endblock %}

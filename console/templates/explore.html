@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block body %}
+<h1>Explore</h1>
+<p class="lead">Query the lakehouse with Trino, in the catalog <span class="mono">cyberlake</span>. Tables are organized by pipeline stage, one schema each: name them <span class="mono">&lt;stage&gt;.&lt;table&gt;</span>, as in <span class="mono">scored.proxy</span>. Stages: <span class="mono">raw</span> (archived Kafka records), <span class="mono">scored</span> (parsed, enriched and scored events), <span class="mono">profiles</span>, <span class="mono">threatintel</span>, <span class="mono">ondemand</span>; <span class="mono">scored.all_sources</span> covers every source, and a scored event joins its raw record on <span class="mono">event_id</span>.</p>
+<p>{% for label, q in examples.items() %}<a class="chip" href="{{ url_for('explore', sql=q) }}">{{ label }}</a>{% endfor %}</p>
+<form method="post">
+  <textarea name="sql" rows="6" class="mono" data-editor aria-label="Trino SQL">{{ sql }}</textarea>
+  <div class="toolbar"><button class="primary">Run</button>
+    <span class="muted small"><kbd>⌘</kbd>/<kbd>Ctrl</kbd>+<kbd>Enter</kbd> runs it</span>
+    {% if took is not none %}<span class="spacer"></span><span class="muted">{{ rows|length }} rows in {{ took }} s</span>{% endif %}</div>
+</form>
+{% if error %}<div class="flash error"><pre>{{ error }}</pre></div>{% endif %}
+{% if cols %}
+<div class="scroll">
+<table class="grid">
+  <thead><tr>{% for c in cols %}<th>{{ c }}</th>{% endfor %}</tr></thead>
+  <tbody>{% for r in rows %}<tr>{% for v in r %}{% if v is none %}<td class="null">null</td>{% else %}<td>{{ v }}</td>{% endif %}{% endfor %}</tr>{% endfor %}</tbody>
+</table>
+</div>
+{% endif %}
+{% endblock %}

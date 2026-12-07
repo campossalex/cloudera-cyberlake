@@ -1,0 +1,151 @@
+{% extends "base.html" %}
+{% block body %}
+<h1>Source <span class="mono">{{ name }}</span> {% if version %}<small>v{{ version }}</small>{% elif new %}<small>new</small>{% endif %}</h1>
+<form method="post" id="source">
+  {% set attrs = p.attributes or [] %}{% set rules = p.rules or [] %}
+  <div class="tabs" role="tablist" aria-label="Source settings" data-tabs="source:{{ name }}">
+    <button type="button" role="tab" id="tab-input" aria-controls="panel-input">Input</button>
+    <button type="button" role="tab" id="tab-envelope" aria-controls="panel-envelope">Envelope</button>
+    <button type="button" role="tab" id="tab-attributes" aria-controls="panel-attributes">Attributes <span class="count" data-count-of="attr">{{ attrs|length }}</span></button>
+    <button type="button" role="tab" id="tab-rules" aria-controls="panel-rules">Rules <span class="count" data-count-of="rule">{{ rules|length }}</span></button>
+    <button type="button" role="tab" id="tab-profiles" aria-controls="panel-profiles">Profiles <span class="count">{{ profiles|length }}</span></button>
+    <button type="button" role="tab" id="tab-archive" aria-controls="panel-archive">Archive <span class="count{{ ' on' if (p.archive or {}).enabled }}">{{ 'on' if (p.archive or {}).enabled else 'off' }}</span></button>
+  </div>
+
+  <section class="tab-panel" role="tabpanel" id="panel-input" aria-labelledby="tab-input">
+  <div class="grid3">
+    <label>Kafka topic <input name="topic" value="{{ p.topic or '' }}" class="mono" placeholder="raw.proxy"></label>
+    <label>or a topic pattern <span class="muted small">(regex: several topics)</span>
+      <input name="topic_pattern" value="{{ p.topic_pattern or '' }}" class="mono" placeholder="iot_devices\..*"></label>
+    <label>Format
+      <select name="format" id="format">
+        <option value="regex" {{ 'selected' if p.format == 'regex' }}>regex (raw text lines)</option>
+        <option value="avro" {{ 'selected' if p.format == 'avro' }}>avro (schema registry)</option>
+        <option value="json" {{ 'selected' if p.format == 'json' }}>json</option>
+      </select>
+    </label>
+    <label>Event class
+      <select name="event_class">{% for c in classes %}<option {{ 'selected' if p.event_class == c }}>{{ c }}</option>{% endfor %}</select>
+    </label>
+  </div>
+  <label class="regex">Pattern (Java regular expression)<textarea name="pattern" rows="2" class="mono">{{ p.pattern }}</textarea></label>
+  <label class="avro">Avro schema name in the registry <span class="muted small">(default &lt;topic&gt;-value)</span>
+    <input name="schema_name" value="{{ p.schema_name or '' }}" class="mono" placeholder="iot_devices.sensors-value"></label>
+  <label class="json">Columns <span class="muted small">(JSON fields, or the Avro record's fields)</span><textarea name="json_columns" rows="2" class="mono" placeholder="ts STRING, src_ip STRING, ...">{{ p.json_columns }}</textarea></label>
+  </section>
+
+  <section class="tab-panel" role="tabpanel" id="panel-envelope" aria-labelledby="tab-envelope" hidden>
+  <p class="muted tab-intro">The fields every source shares; <span class="mono">source</span> and <span class="mono">event_class</span> are set for you, and so is <span class="mono">event_id</span>: <span class="mono">{{ name }}-&lt;partition&gt;-&lt;offset&gt;</span>, the record's place in its Kafka topic, the same in every table.</p>
+  <table class="form">
+    {% for f, t in mapped %}
+    <tr><td class="mono">{{ f }}{% if f in required %} *{% endif %}</td><td class="type">{{ t }}</td>
+        <td><input name="map_{{ f }}" class="mono" value="{{ p.mappings.get(f, '') }}" placeholder="{{ 'required' if f in required else 'none' }}"></td></tr>
+    {% endfor %}
+  </table>
+  </section>
+
+  {% macro attr_row(i, a, saved) %}
+    <tr>
+      <td><input name="attr_name_{{ i }}" value="{{ a.name or '' }}" class="mono" placeholder="new_attribute" aria-label="Attribute name"></td>
+      <td><select name="attr_type_{{ i }}" aria-label="Type">{% for t in types %}<option {{ 'selected' if a.type == t }}>{{ t }}</option>{% endfor %}</select></td>
+      <td><input name="attr_expr_{{ i }}" value="{{ a.expr or '' }}" class="mono wide" aria-label="Expression"></td>
+      <td class="row-ctl">{% if saved %}<input type="checkbox" name="attr_delete_{{ i }}" aria-label="Delete {{ a.name }}">{% else %}<button type="button" class="remove-row" data-remove-row aria-label="Remove this row">×</button>{% endif %}</td>
+    </tr>
+  {% endmacro %}
+  {% macro rule_row(i, r, saved) %}
+    <tr>
+      <td><input type="checkbox" name="rule_enabled_{{ i }}" {{ 'checked' if r.enabled }} aria-label="Rule on"></td>
+      <td><input name="rule_name_{{ i }}" value="{{ r.name or '' }}" class="mono" placeholder="new_rule" aria-label="Rule name"></td>
+      <td><input name="rule_condition_{{ i }}" value="{{ r.condition or '' }}" class="mono wide" placeholder="dst_port = 3389" aria-label="Condition"></td>
+      <td><input name="rule_score_{{ i }}" value="{{ r.score|int if r.score is defined else '' }}" type="number" step="any" class="num" placeholder="10" aria-label="Score"></td>
+      <td class="row-ctl">{% if saved %}<input type="checkbox" name="rule_delete_{{ i }}" aria-label="Delete {{ r.name }}">{% else %}<button type="button" class="remove-row" data-remove-row aria-label="Remove this row">×</button>{% endif %}</td>
+    </tr>
+  {% endmacro %}
+
+  <section class="tab-panel" role="tabpanel" id="panel-attributes" aria-labelledby="tab-attributes" hidden>
+  <p class="muted tab-intro">This source's own fields: typed columns in its tables, and the <span class="mono">attributes</span> map on <span class="mono">scored.{{ name }}</span>.</p>
+  <input type="hidden" name="attr_count" data-row-count="attr" value="{{ attrs|length if attrs else 1 }}">
+  <table class="form">
+    <thead><tr><th>Name</th><th>Type</th><th>Expression</th><th>Delete</th></tr></thead>
+    <tbody data-rows="attr">
+    {% for a in attrs %}{{ attr_row(loop.index0, a, True) }}{% else %}{{ attr_row(0, {}, False) }}{% endfor %}
+    </tbody>
+  </table>
+  <template data-row-template="attr">{{ attr_row('__i__', {}, False) }}</template>
+  <button type="button" class="add-row" data-add-row="attr">+ Add attribute</button>
+  <p class="muted small">Removing an attribute keeps its column in existing tables (empty from then on). Changing an attribute's type is not migrated: add a new name instead.</p>
+  </section>
+
+  <section class="tab-panel" role="tabpanel" id="panel-rules" aria-labelledby="tab-rules" hidden>
+  <p class="muted tab-intro">Added to the <a href="{{ url_for('rules') }}">global rules</a> in this source's pipeline; they can use its attributes.</p>
+  <input type="hidden" name="rule_count" data-row-count="rule" value="{{ rules|length if rules else 1 }}">
+  <table class="form">
+    <thead><tr><th>On</th><th>Name</th><th>Condition</th><th>Score</th><th>Delete</th></tr></thead>
+    <tbody data-rows="rule">
+    {% for r in rules %}{{ rule_row(loop.index0, r, True) }}{% else %}{{ rule_row(0, {'enabled': True}, False) }}{% endfor %}
+    </tbody>
+  </table>
+  <template data-row-template="rule">{{ rule_row('__i__', {'enabled': True}, False) }}</template>
+  <button type="button" class="add-row" data-add-row="rule">+ Add rule</button>
+  </section>
+
+  <section class="tab-panel" role="tabpanel" id="panel-profiles" aria-labelledby="tab-profiles" hidden>
+  <p class="muted tab-intro">Profiles are configured on their own (<a href="{{ url_for('profiles') }}">Profiles</a>): each reads one source, several, or ANY. These are the ones reading <span class="mono">{{ name }}</span>.</p>
+  <table>
+    <thead><tr><th>Profile</th><th>Sources</th><th>What it computes</th><th></th></tr></thead>
+    <tbody>
+    {% for pr in profiles %}
+    <tr class="{{ '' if pr.enabled else 'off' }}">
+      <td><a href="{{ url_for('profile_edit', name=pr.name) }}" class="mono">{{ pr.name }}</a>{% if not pr.enabled %} <span class="muted">(off)</span>{% endif %}</td>
+      <td class="mono small">{{ 'ANY' if 'ANY' in pr.sources else pr.sources|join(', ') }}</td>
+      <td class="mono small">{{ pr.summary }}</td>
+      <td class="actions"><a href="{{ url_for('profile_edit', name=pr.name) }}">edit</a></td>
+    </tr>
+    {% else %}<tr><td colspan="4" class="muted">No profile reads this source yet.</td></tr>{% endfor %}
+    </tbody>
+  </table>
+  <div class="toolbar">
+    <input name="name" form="new-profile" placeholder="new_profile_name" class="mono" aria-label="New profile name" required>
+    <button type="submit" form="new-profile" class="add-row">+ New profile for {{ name }}</button>
+  </div>
+  </section>
+
+  <section class="tab-panel" role="tabpanel" id="panel-archive" aria-labelledby="tab-archive" hidden>
+  <div class="card">
+    <label class="inline"><input type="checkbox" name="archive_enabled" {{ 'checked' if (p.archive or {}).enabled }}> <strong>Archive</strong></label>
+    <p class="muted small">Copies the raw topic, unchanged and with its Kafka partition and offset, into the Iceberg table <span class="mono">raw.{{ name }}</span>. Its own job, so parser and rule changes never pause it.</p>
+  </div>
+  </section>
+
+  <div class="toolbar">
+    <button class="primary">Save new version</button>
+    <button type="button" id="preview">Preview</button>
+    <a href="{{ url_for('sources') }}">Back</a>
+  </div>
+</form>
+<form method="post" action="{{ url_for('profile_new') }}" id="new-profile"><input type="hidden" name="source" value="{{ name }}"></form>
+<div id="out"></div>
+<script>
+const fmt = document.getElementById('format');
+function toggle() {
+  document.querySelector('.regex').style.display = fmt.value === 'regex' ? '' : 'none';
+  document.querySelector('.json').style.display = fmt.value === 'regex' ? 'none' : '';
+  document.querySelector('.avro').style.display = fmt.value === 'avro' ? '' : 'none';
+}
+fmt.onchange = toggle; toggle();
+document.getElementById('preview').onclick = async () => {
+  const out = document.getElementById('out');
+  out.innerHTML = '<div class="waiting"><span class="spinner"></span>Running a bounded read of the topic through the parser…</div>';
+  const res = await fetch('{{ url_for("source_preview", name=name) }}', {method: 'POST', body: new FormData(document.getElementById('source'))});
+  const data = await res.json();
+  if (data.error) { out.innerHTML = ''; const d = document.createElement('div'); d.className = 'flash error'; d.textContent = data.error; out.appendChild(d); return; }
+  const wrap = document.createElement('div'); wrap.className = 'scroll';
+  const t = document.createElement('table'); t.className = 'grid'; wrap.appendChild(t);
+  const h = t.createTHead().insertRow(); data.columns.forEach(c => { const th = document.createElement('th'); th.textContent = c; h.appendChild(th); });
+  const body = t.createTBody();
+  data.rows.forEach(r => { const tr = body.insertRow(); r.forEach(v => {
+    const td = tr.insertCell(); if (v === null) { td.className = 'null'; td.textContent = 'null'; } else td.textContent = v; }); });
+  out.innerHTML = `<h2>Preview: ${data.rows.length} rows</h2>`; out.appendChild(wrap);
+};
+</script>
+{% endblock %}

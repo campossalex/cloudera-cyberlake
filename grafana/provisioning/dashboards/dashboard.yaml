@@ -1,0 +1,10 @@
+# Dashboards from grafana/dashboards (mounted at /var/lib/grafana/dashboards).
+# Edits made in Grafana are kept until restart; save them back into the JSON to keep them.
+apiVersion: 1
+providers:
+  - name: cybersec
+    folder: Cybersec
+    type: file
+    allowUiUpdates: true
+    options:
+      path: /var/lib/grafana/dashboards

@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block body %}
+<h1 class="mono">{{ s.job_name }}</h1>
+<p class="lead">The Flink SQL this stage runs, generated from configuration ({{ s.version }}). Each statement runs in order in one SQL Gateway session; the last one starts the job.</p>
+{% if deployed %}<p>Last deployed {{ deployed.deployed_at.strftime('%Y-%m-%d %H:%M:%S') }} UTC as job <span class="mono">{{ deployed.job_id }}</span>{% if deployed.savepoint %}, restored from <span class="mono">{{ deployed.savepoint }}</span>{% endif %}.</p>{% endif %}
+<pre class="sql">{{ sql }}</pre>
+{% if ddl %}<h2>Iceberg tables</h2>
+<p class="muted">Created through Trino before the job starts; columns a source gains later are added the same way.</p>
+<pre class="sql">{{ ddl }}</pre>{% endif %}
+<p><a href="{{ url_for('pipelines') }}">Back to pipelines</a></p>
+{% endblock %}

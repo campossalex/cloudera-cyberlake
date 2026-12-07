@@ -1,0 +1,32 @@
+{# Line icons (24×24, stroke = currentColor) for the sidebar, search results and Home.
+   {% from "_icons.html" import icon %} … {{ icon("source") }} #}
+{% set G = {
+  "home": '<path d="M3 11l9-7 9 7"/><path d="M5 10v10h5v-6h4v6h5V10"/>',
+  "pipelines": '<rect x="3" y="4" width="6" height="5" rx="1"/><rect x="15" y="4" width="6" height="5" rx="1"/><rect x="9" y="15" width="6" height="5" rx="1"/><path d="M6 9v3h12V9M12 12v3"/>',
+  "diagram": '<circle cx="5" cy="12" r="2"/><circle cx="19" cy="6" r="2"/><circle cx="19" cy="18" r="2"/><path d="M7 12h5l5-6M12 12l5 6"/>',
+  "source": '<path d="M4 6h16M4 12h10M4 18h7"/><path d="M17 15l3 3-3 3"/>',
+  "explore": '<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/>',
+  "rules": '<path d="M9 6h11M9 12h11M9 18h11"/><path d="M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2"/>',
+  "profile": '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
+  "intel": '<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M12 8v5M12 16h.01"/>',
+  "ondemand": '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  "audit": '<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 13h7M9 17h5"/>',
+  "job": '<path d="M8 8l-4 4 4 4"/><path d="M16 8l4 4-4 4"/><path d="M14 5l-4 14"/>',
+  "table": '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M3 15h18M9 4v16"/>',
+  "plus": '<path d="M12 5v14M5 12h14"/>',
+  "star": '<path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/>',
+  "chart": '<path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 5-6"/>',
+  "bars": '<path d="M6 20v-4M11 20v-8M16 20v-12M21 20V4"/>',
+  "info": '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5h.01"/>',
+  "recent": '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  "collapse": '<path d="M4 4v16"/><path d="M20 12H9M13 8l-4 4 4 4"/>',
+  "flink": '<path d="M4 17c4 0 4-10 8-10s4 10 8 10"/><path d="M4 7h4"/><path d="M16 17h4"/>',
+  "kafka": '<circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.3 11l7.4-3.8M8.3 13l7.4 3.8"/>',
+  "code": '<path d="M8 8l-4 4 4 4"/><path d="M16 8l4 4-4 4"/><path d="M14 5l-4 14"/>',
+  "db": '<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.66 3.58 3 8 3s8-1.34 8-3V5"/><path d="M4 12c0 1.66 3.58 3 8 3s8-1.34 8-3"/>',
+  "catalog": '<path d="M4 5a2 2 0 0 1 2-2h12v16H6a2 2 0 0 0-2 2z"/><path d="M4 19V5"/><path d="M9 7h6M9 11h6"/>',
+  "bucket": '<path d="M4 7h16l-2 13H6z"/><ellipse cx="12" cy="7" rx="8" ry="2.5"/>',
+} %}
+{% macro icon(name, cls="wicon") -%}
+<svg class="{{ cls }}" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">{{ G.get(name, G["table"])|safe }}</svg>
+{%- endmacro %}

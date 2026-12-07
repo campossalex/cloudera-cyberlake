@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block body %}
+<h1>Sources</h1>
+<p class="lead">A source is one raw Kafka topic and everything that runs for it. Its parser maps raw records to the shared envelope (the fields every source has) plus its own typed <strong>attributes</strong>. Each source gets a table named after it in each lakehouse stage (<span class="mono">scored.&lt;source&gt;</span>, and <span class="mono">raw.&lt;source&gt;</span> when its archive is on) and its own <span class="mono">scored.&lt;source&gt;</span> topic.</p>
+<table>
+  <thead><tr><th>Source</th><th>Topic</th><th>Format</th><th>Event class</th><th>Attributes</th><th>Own rules</th><th>Archive</th><th>Profiles</th><th>Version</th></tr></thead>
+  {% for name, s in sources.items() %}
+  {% set b = s.body %}
+  <tr>
+    <td><a href="{{ url_for('source_edit', name=name) }}"><strong>{{ name }}</strong></a></td>
+    <td class="mono">{{ b.topic }}</td><td>{{ b.format }}</td><td>{{ b.event_class }}</td>
+    <td class="mono small">{{ (b.attributes or [])|map(attribute='name')|join(', ') }}</td>
+    <td>{{ (b.rules or [])|length }}</td>
+    <td>{{ 'on' if (b.archive or {}).enabled else 'off' }}</td>
+    <td class="mono small">{% for pr in profiles[name] %}{{ pr.name }}{% if not pr.enabled %} <span class="muted">(off)</span>{% endif %}{{ ', ' if not loop.last }}{% else %}<span class="muted">none</span>{% endfor %}</td>
+    <td>v{{ s.version }} · {{ s.created_at.strftime('%Y-%m-%d %H:%M') }}</td>
+  </tr>
+  {% endfor %}
+</table>
+<form method="post" action="{{ url_for('source_new') }}" class="toolbar">
+  <input name="name" placeholder="new_source_name" required class="mono">
+  <button>Add a source</button>
+</form>
+{% endblock %}

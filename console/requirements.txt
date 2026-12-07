@@ -1,0 +1,5 @@
+flask==3.1.*
+requests==2.32.*
+psycopg[binary]==3.2.*
+trino==0.333.*
+kafka-python==3.0.*

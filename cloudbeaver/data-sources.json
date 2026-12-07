@@ -1,0 +1,25 @@
+{
+  "folders": {},
+  "connections": {
+    "trino-cyberlake": {
+      "provider": "generic",
+      "driver": "trino_jdbc",
+      "name": "Trino — cyberlake",
+      "description": "The pipeline's Iceberg tables through Trino, catalog cyberlake, one schema per stage: raw (archived Kafka records), parsed, enriched (enriched and scored), profiles, threatintel, ondemand. parsed.all_sources and enriched.all_sources cover every source.",
+      "save-password": true,
+      "show-system-objects": false,
+      "configuration": {
+        "host": "trino",
+        "port": "8080",
+        "database": "cyberlake",
+        "url": "jdbc:trino://trino:8080/cyberlake",
+        "configurationType": "URL",
+        "type": "dev",
+        "auth-model": "native",
+        "auth-properties": {
+          "user": "cloudbeaver"
+        }
+      }
+    }
+  }
+}

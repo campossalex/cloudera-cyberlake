@@ -1,0 +1,12 @@
+lib/
+__pycache__/
+*.pyc
+.pytest_cache/
+# SSH keys of the cluster nodes: never commit
+*.pem
+.DS_Store
+.idea/
+start.log
+lib-cdp-lab/
+# Public addresses of the lab nodes (consoles without login)
+NODES.local.md

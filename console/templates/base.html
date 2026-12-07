@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}CyberLake{% endblock %}</title>
+  <script>
+    // Before the stylesheet, so a saved theme and a collapsed sidebar apply on first paint
+    // instead of flashing (as in Streamhouse).
+    try {
+      const t = localStorage.getItem("cyberConsole.theme");
+      if (t === "light" || t === "dark") document.documentElement.dataset.theme = t;
+      if (localStorage.getItem("cyberConsole.sidebar") === "collapsed") document.documentElement.dataset.sidebar = "collapsed";
+    } catch {}
+  </script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.css">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/sql/sql.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/runmode/runmode.min.js"></script>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <script src="{{ url_for('static', filename='console.js') }}"></script>
+</head>
+<body>
+{% from "_icons.html" import icon %}
+{% set components = [
+  ("Grafana", "Grafana", "The Cybersec overview dashboard: volume, scores, threat intel, profiles", "chart"),
+  ("Flink", "Flink Web UI", "Running jobs, checkpoints, exceptions", "flink"),
+  ("Kafka", "Redpanda Console", "Raw, scored and threat-intel topics and their messages", "kafka"),
+  ("CloudBeaver", "CloudBeaver", "SQL IDE on Trino: browse and query cyberlake, stage by stage", "code"),
+  ("Trino", "Trino Web UI", "Queries Trino is running or has run", "db"),
+  ("Lakekeeper", "Lakekeeper", "The Iceberg REST catalog: warehouse, namespaces, tables", "catalog"),
+  ("MinIO", "MinIO Console", "The Parquet and metadata files on object storage", "bucket"),
+  ("HBase", "HBase Master UI", "The live enrichment table every pipeline looks up", "table"),
+] %}
+{# (section, [(endpoint, label, icon, endpoints that mark it current)]) #}
+{% set sections = [
+  (None, [("home", "Home", "home", ["home"])]),
+  ("Pipelines", [("pipelines", "Pipelines", "pipelines", ["pipelines", "show_sql"]),
+                 ("diagram_page", "Diagram", "diagram", ["diagram_page"])]),
+  ("Data", [("sources", "Sources", "source", ["sources", "source_edit"]),
+            ("explore", "Explore", "explore", ["explore"])]),
+  ("Detection", [("rules", "Global rules", "rules", ["rules"]),
+                 ("profiles", "Profiles", "profile", ["profiles", "profile_edit"]),
+                 ("intel", "Threat intel", "intel", ["intel"]),
+                 ("ondemand", "On-demand", "ondemand", ["ondemand"])]),
+  ("Operations", [("audit", "Audit", "audit", ["audit"])]),
+] %}
+<header class="topbar">
+  <a class="brand" href="{{ url_for('home') }}" title="CyberLake: the cybersec pipeline, by Cloudera">
+    <img src="{{ url_for('static', filename='cloudera-logo.png') }}" alt="Cloudera" class="brand-logo">
+    <span class="brand-name">CyberLake</span></a>
+  <div class="search" role="search">
+    {{ icon("explore") }}
+    <input id="search" type="search" placeholder="Search sources, profiles, jobs, tables" autocomplete="off"
+           aria-label="Search the console" aria-controls="searchResults" aria-expanded="false" role="combobox">
+    <kbd>⌘ K</kbd>
+    <ul id="searchResults" class="results" role="listbox" hidden></ul>
+  </div>
+  <button id="theme" type="button"></button>
+</header>
+
+<aside class="sidebar" aria-label="Console pages">
+  <div class="newmenu">
+    <button type="button" id="newBtn" class="primary new" aria-haspopup="menu" aria-expanded="false" aria-controls="newList">
+      {{ icon("plus") }}<span>New</span></button>
+    <div class="wlist" id="newList" role="menu" aria-label="Create" hidden>
+      <button type="button" role="menuitem" data-new="{{ url_for('source_new') }}" data-new-title="New source">
+        {{ icon("source") }}<span><b>Source</b><small>A raw topic to parse, enrich, score and index</small></span></button>
+      <button type="button" role="menuitem" data-new="{{ url_for('profile_new') }}" data-new-title="New profile">
+        {{ icon("profile") }}<span><b>Profile</b><small>Aggregate scored events by key over a period</small></span></button>
+      <a role="menuitem" href="{{ url_for('intel') }}">{{ icon("intel") }}<span><b>Threat indicator</b><small>Publish or expire a domain or IP</small></span></a>
+      {% if deployment.lakehouse_sql %}
+      <a role="menuitem" href="{{ url_for('ondemand') }}">{{ icon("ondemand") }}<span><b>On-demand request</b><small>Re-enrich a past time range</small></span></a>
+      <a role="menuitem" href="{{ url_for('explore') }}">{{ icon("explore") }}<span><b>Query</b><small>SQL over the lakehouse, through Trino</small></span></a>
+      {% endif %}
+    </div>
+  </div>
+  <nav>
+    {% for section, items in sections %}
+      {% if section %}<div class="section">{{ section }}</div>{% endif %}
+      {% for endpoint, text, glyph, current in items if deployment.lakehouse_sql or endpoint not in ('explore', 'ondemand') %}
+      <a href="{{ url_for(endpoint) }}" class="{{ 'on' if nav in current }}" title="{{ text }}"
+         {% if nav in current %}aria-current="page"{% endif %}>{{ icon(glyph) }}<span>{{ text }}</span></a>
+      {% endfor %}
+    {% endfor %}
+  </nav>
+  <div class="bottom">
+    <div class="section">Components</div>
+    {% for key, title, desc, glyph in components if links.get(key) %}
+    <a target="_blank" rel="noopener" href="{{ links[key] }}" title="{{ title }}: {{ desc }}">{{ icon(glyph) }}<span>{{ title }}</span></a>
+    {% endfor %}
+    <button type="button" id="collapse" class="collapse" aria-label="Collapse menu" title="Collapse menu">{{ icon("collapse") }}<span>Collapse menu</span></button>
+  </div>
+</aside>
+
+<dialog id="newDialog" aria-labelledby="newDialogTitle">
+  <form method="post" id="newForm">
+    <h2 id="newDialogTitle">New</h2>
+    <label>Name <span class="muted small">(lowercase letters, digits and _)</span>
+      <input name="name" required pattern="[a-z][a-z0-9_]*" class="mono" autocomplete="off"></label>
+    <div class="toolbar">
+      <button class="primary">Create</button>
+      <button type="button" value="cancel" formmethod="dialog" formnovalidate>Cancel</button>
+    </div>
+  </form>
+</dialog>
+
+{# The search results reuse these icons. #}
+{% for k in ["source", "profile", "rules", "job", "table"] %}<template id="icon-{{ k }}">{{ icon(k) }}</template>{% endfor %}
+
+<main class="{% block main_class %}{% endblock %}">
+  {% with msgs = get_flashed_messages(with_categories=true) %}
+    {% for cat, msg in msgs %}<div class="flash {{ cat }}" role="{{ 'alert' if cat == 'error' else 'status' }}">{{ msg }}</div>{% endfor %}
+  {% endwith %}
+  {% block body %}{% endblock %}
+</main>
+</body>
+</html>

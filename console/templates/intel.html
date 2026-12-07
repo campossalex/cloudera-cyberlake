@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% block body %}
+<h1>Threat intelligence</h1>
+<p class="lead">An indicator change goes to <span class="mono">ti.updates</span>. The shared <span class="mono">cyber.ti-ingest</span> job writes the current value to HBase, where every source's pipeline reads it for live events, and every version to the Iceberg table <span class="mono">threatintel.indicator_history</span>. Past events change only when you apply the pending changes retroactively.</p>
+
+<div class="cards">
+  <form method="post" action="{{ url_for('intel_add') }}" class="card">
+    <h2>Publish an indicator</h2>
+    <div class="grid2">
+      <label>Type <select name="type"><option>domain</option><option>ip</option></select></label>
+      <label>Indicator <input name="indicator" placeholder="zhuodashufa.com" required class="mono"></label>
+      <label>Tag <input name="tag" value="malware"></label>
+      <label>Severity <select name="severity"><option>high</option><option selected>medium</option><option>low</option></select></label>
+      <label>Valid from (UTC) <input name="start_ts" value="{{ default_start }}" class="mono"></label>
+      <label>Valid to (UTC, optional) <input name="end_ts" placeholder="open-ended" class="mono"></label>
+      <label>Reference id <input name="ref_id" placeholder="generated" class="mono"></label>
+      <label>Operation <select name="op"><option value="upsert">add or update</option><option value="expire">expire now</option></select></label>
+    </div>
+    <div class="toolbar"><button class="primary">Publish</button></div>
+  </form>
+
+  {% if deployment.lakehouse_sql %}
+  <form method="post" action="{{ url_for('intel_apply') }}" class="card">
+    <h2>Apply retroactively</h2>
+    <p><strong class="big">{{ pending }}</strong> pending change(s) in the history table.</p>
+    <p class="muted">Runs a Trino <span class="mono">MERGE</span> on each source's scored table ({% for t in tables %}<span class="mono">{{ t }}</span>{{ ', ' if not loop.last }}{% else %}none yet{% endfor %}): events inside each indicator's window get its values and status <span class="mono">MODIFIED</span>; events that carried it but now fall outside get <span class="mono">CANCELLED</span>. Changed events are re-scored with the current rules; events already <span class="mono">LIVE</span> with the same values are left alone. Then the changes are marked applied.</p>
+    <div class="toolbar"><button class="primary" {{ 'disabled' if not pending }}>Apply {{ pending }} change(s)</button></div>
+  </form>
+  {% endif %}
+</div>
+
+{% if error and listed_from is none and deployment.lakehouse_sql %}<div class="flash info">The history table is not there yet: deploy <span class="mono">cyber.ti-ingest</span> and publish an indicator. ({{ error }})</div>
+{% elif error %}<div class="flash error">Could not read <span class="mono">ti.updates</span>: {{ error }}</div>{% endif %}
+{% if listed_from %}<p class="muted small">Listed from the Kafka topic <span class="mono">{{ listed_from }}</span>, the same messages <span class="mono">cyber.ti-ingest</span> writes to HBase and the Iceberg history (this profile has no SQL engine over the history{% if not live_from_hbase %}, and no HBase REST server: the current values are the newest message per indicator, as HBase holds them{% endif %}).</p>{% endif %}
+
+<h2>{% if listed_from and not live_from_hbase %}Current indicators{% else %}Live in HBase{% endif %} <small>({{ live|length }} keys)</small></h2>
+<table>
+  <thead><tr><th>Row key</th><th>Tag</th><th>Severity</th><th>Ref</th><th>Valid from</th><th>Valid to</th></tr></thead>
+  {% for key, cols in live.items() %}
+  <tr><td class="mono">{{ key }}</td><td>{{ cols.get('e:tag', '') }}</td><td>{{ cols.get('e:severity', '') }}</td>
+      <td class="mono">{{ cols.get('e:ref_id', '') }}</td><td class="mono">{{ cols.get('e:start_ts', '') }}</td>
+      {# Flink's HBase connector stores an empty value as the text "null": an open-ended indicator. #}
+      <td class="mono">{{ '' if cols.get('e:end_ts', '') == 'null' else cols.get('e:end_ts', '') }}</td></tr>
+  {% else %}<tr><td colspan="6" class="muted">No indicators yet.</td></tr>{% endfor %}
+</table>
+
+<h2>History <small>(newest 50)</small></h2>
+<table>
+  <thead><tr><th>{% if listed_from %}Published{% else %}Ingested{% endif %}</th><th>Ref</th><th>Type</th><th>Indicator</th><th>Tag</th><th>Severity</th><th>From</th><th>To</th><th>Op</th><th>Applied</th></tr></thead>
+  {% for r in history %}
+  <tr>{% for v in r %}<td class="mono">{{ '' if v is none else (v.strftime('%Y-%m-%d %H:%M:%S') if v.strftime is defined else v) }}</td>{% endfor %}</tr>
+  {% endfor %}
+</table>
+{% endblock %}

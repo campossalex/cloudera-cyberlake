@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+{% macro stage_row(s) %}
+<tr class="{{ '' if s.enabled else 'off' }}">
+  <td><strong>{{ kind_labels[s.kind] }}</strong>{% if s.kind == 'profile' %} · <span class="mono">{{ s.profile }}</span>{% elif s.group == 'shared' and s.name %} · {{ s.name }}{% endif %}</td>
+  <td class="mono">{{ s.job_name }}</td>
+  <td>
+    {% if s.orphan %}<span class="state none">removed</span>
+      {% if s.job and s.job.state == 'RUNNING' %}<span class="badge warn">still running: stop it</span>{% endif %}
+    {% elif not s.enabled %}<span class="state none">off</span>
+      {% if s.job and s.job.state == 'RUNNING' %}<span class="badge warn">still running: deploy to stop it</span>{% endif %}
+    {% elif s.job %}<span class="state {{ s.job.state|lower }}">{{ s.job.state }}</span>
+      <a class="small" href="{{ links['Flink'] }}/#/job/running/{{ s.job.jid }}/overview" target="_blank">Flink UI</a>
+    {% else %}<span class="state none">not deployed</span>{% endif %}
+  </td>
+  <td>{{ s.version }}{% if s.stale %} <span class="badge warn">changed since deploy</span>{% endif %}
+    {% if s.summary %}<div class="mono small muted">{{ s.summary }}{% if s.kind == 'profile' and s.group == 'shared' %} · {{ 'ANY' if 'ANY' in s.sources else s.sources|join(', ') }}{% endif %}</div>{% endif %}
+    {% if s.edit %} · <a href="{{ s.edit }}">{{ 'settings' if s.enabled or s.orphan else 'turn on' }}</a>{% endif %}</td>
+  <td class="actions">
+    {% if s.enabled %}<a href="{{ url_for('show_sql', job_name=s.job_name) }}">SQL</a>{% endif %}
+    {% if s.enabled or (s.job and s.job.state == 'RUNNING') %}
+    <form method="post" action="{{ url_for('deploy') }}">
+      <input type="hidden" name="job_name" value="{{ s.job_name }}">
+      <input type="hidden" name="keep_state" value="on">
+      <button>{% if not s.enabled %}Stop{% elif s.job and s.job.state == 'RUNNING' %}Restart{% else %}Deploy{% endif %}</button>
+    </form>
+    {% endif %}
+    {% if s.enabled and s.job and s.job.state == 'RUNNING' %}
+    <form method="post" action="{{ url_for('stop') }}">
+      <input type="hidden" name="job_name" value="{{ s.job_name }}">
+      <button class="danger">Stop</button>
+    </form>
+    {% endif %}
+  </td>
+</tr>
+{% endmacro %}
+{% block body %}
+<h1>Pipelines</h1>
+<p class="lead">Each source runs its own jobs: a <strong>pipeline</strong> that parses, enriches, scores and indexes it, and an optional <strong>archive</strong> and <strong>profile</strong>. A problem in one source stays in that source. Deploying builds a job's SQL from the current configuration; a running job is first stopped with a savepoint, so it resumes where it left off.</p>
+{% if flink_error %}<div class="flash error">Cannot reach the Flink JobManager: {{ flink_error }}</div>{% endif %}
+
+<form method="post" action="{{ url_for('deploy') }}" class="toolbar">
+  <label><input type="checkbox" name="keep_state" checked> Keep state (restart from savepoint)</label>
+  <button class="primary" name="scope" value="all">Deploy everything</button>
+  <button name="scope" value="pipelines">Restart all source pipelines</button>
+  <span class="muted small">Use the second after changing global rules.</span>
+</form>
+{% if deployment.lakehouse_sql %}
+<form method="post" class="toolbar">
+  <button formaction="{{ url_for('maintenance') }}">Compact now</button>
+  <button formaction="{{ url_for('dash_rebuild') }}">Rebuild dashboards</button>
+  <span class="muted small">Compacts every Iceberg table's small files and expires snapshots older than an hour (Flink commits every 30 s). Runs on its own every {{ maintenance_minutes }} minutes. Rebuild dashboards recomputes Grafana's rollups from the lakehouse (a retroactive update does it for the minutes it changes).</span>
+</form>
+{% else %}
+<p class="muted small">Profile <span class="mono">{{ deployment.name }}</span>: tables are created by Flink in the Hive Metastore catalog (databases <span class="mono">{{ deployment.database_prefix }}&lt;stage&gt;</span>). Compaction, the retroactive update and Explore need a SQL engine over the lakehouse and are not in this profile yet.</p>
+{% endif %}
+
+{% for group, rows in groups.items() %}
+<h2>Source <a href="{{ url_for('source_edit', name=group) }}" class="mono">{{ group }}</a>
+  <small><a href="{{ url_for('diagram_page', source=group) }}">diagram</a></small></h2>
+<table>
+  <thead><tr><th style="width:16%">Stage</th><th style="width:24%">Job</th><th style="width:20%">Status</th><th>Config</th><th style="width:16%"></th></tr></thead>
+  <tbody>{% for s in rows %}{{ stage_row(s) }}{% endfor %}</tbody>
+</table>
+{% endfor %}
+
+<h2>Shared</h2>
+<table>
+  <thead><tr><th style="width:16%">Stage</th><th style="width:24%">Job</th><th style="width:20%">Status</th><th>Config</th><th style="width:16%"></th></tr></thead>
+  <tbody>{% for s in shared %}{{ stage_row(s) }}{% endfor %}</tbody>
+</table>
+
+{% if other %}
+<h2>Other Flink jobs</h2>
+<p class="muted small">Not part of the current configuration: jobs from an older layout, or from another project on this cluster.</p>
+<table>
+  <thead><tr><th>Name</th><th>Status</th></tr></thead>
+  {% for j in other %}<tr><td class="mono">{{ j.name[:120] }}</td><td><span class="state {{ j.state|lower }}">{{ j.state }}</span></td></tr>{% endfor %}
+</table>
+{% endif %}
+
+<script>
+  // Refresh the status column every 10 s while the page is open.
+  setTimeout(() => location.reload(), 10000);
+</script>
+{% endblock %}

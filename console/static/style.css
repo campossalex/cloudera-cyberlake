@@ -1,0 +1,446 @@
+/* cyber-console, in the Streamhouse UI style (github.com/campossalex/streamhouse,
+   sql-editor/static/common.css and pipeline.html): the same colour tokens for both
+   themes, SQL syntax colours, header, buttons, tables and state colours. The console's
+   pages are documents that scroll, so the layout is its own; the look is Streamhouse's. */
+
+/* ── Tokens (Streamhouse common.css, plus --warn from its pipeline page) ─────────── */
+:root {
+  --bg: #f6f7f9; --panel: #fff; --fg: #1d2330; --muted: #667085; --border: #d9dde4;
+  --accent: #e6526f; --accent-fg: #fff; --err-bg: #fdecef; --err: #b42335;
+  --stmt-bg: #eef0f6;
+  --ok: #1f7a4d; --warn: #9a6700;
+  /* SQL syntax colours — each at least 4.5:1 against --panel and --stmt-bg. */
+  --kw: #6a2fc2; --str: #a3450b; --num: #155fa6; --type: #0b7068; --com: #5f6879;
+  --qual: #3b5579; --punct: #5c6578;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  /* Technology colours for the diagram (Streamhouse pipeline.html: sources, flink,
+     iceberg, warehouse), each 4.5:1 or more against its light wash. */
+  --kafka: #a64f00; --flink: #7d5f00; --iceberg: #0b6a7f; --hbase: #7a45c9;
+  --live-bg: color-mix(in srgb, var(--ok) 14%, var(--panel));
+}
+/* The dark palette applies when the OS asks for it, unless the theme toggle picked
+   light — and always when the toggle picked dark. The two blocks must stay identical:
+   CSS has no way to share one declaration block between a media query and a selector. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #12151b; --panel: #1b1f27; --fg: #e3e6ec; --muted: #9098a8; --border: #2e3440;
+    --accent: #f06a84; --accent-fg: #fff; --err-bg: #3a1c22; --err: #ff8a9b;
+    --stmt-bg: #232834;
+    --ok: #5fd39b; --warn: #e3b341;
+    --kafka: #f5a25a; --flink: #e8c547; --iceberg: #5cc8e0; --hbase: #c4a2ff;
+    --kw: #c9a8ff; --str: #ffb86b; --num: #79c0ff; --type: #56d4bc; --com: #8f98aa;
+    --qual: #a9b8d0; --punct: #a3abbb;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #12151b; --panel: #1b1f27; --fg: #e3e6ec; --muted: #9098a8; --border: #2e3440;
+  --accent: #f06a84; --accent-fg: #fff; --err-bg: #3a1c22; --err: #ff8a9b;
+  --stmt-bg: #232834;
+  --ok: #5fd39b; --warn: #e3b341;
+  --kafka: #f5a25a; --flink: #e8c547; --iceberg: #5cc8e0; --hbase: #c4a2ff;
+  --kw: #c9a8ff; --str: #ffb86b; --num: #79c0ff; --type: #56d4bc; --com: #8f98aa;
+  --qual: #a9b8d0; --punct: #a3abbb;
+  color-scheme: dark;
+}
+:root[data-theme="light"] { color-scheme: light; }
+
+/* Syntax colours for CodeMirror's editor and runMode output. Each rule is doubled with
+   .cm-s-default, which codemirror.css uses for its own (light-only) token colours. */
+.cm-s-default .cm-keyword, .cm-keyword { color: var(--kw); font-weight: 600; }
+.cm-s-default .cm-string, .cm-string,
+.cm-s-default .cm-string-2, .cm-string-2 { color: var(--str); }
+.cm-s-default .cm-number, .cm-number,
+.cm-s-default .cm-atom, .cm-atom { color: var(--num); }
+.cm-s-default .cm-builtin, .cm-builtin,
+.cm-s-default .cm-type, .cm-type,
+.cm-s-default .cm-variable-3, .cm-variable-3 { color: var(--type); }
+.cm-s-default .cm-comment, .cm-comment { color: var(--com); font-style: italic; }
+.cm-s-default .cm-variable-2, .cm-variable-2,
+.cm-s-default .cm-qualifier, .cm-qualifier { color: var(--qual); }
+.cm-s-default .cm-variable, .cm-variable,
+.cm-s-default .cm-def, .cm-def,
+.cm-s-default .cm-meta, .cm-meta { color: var(--fg); }
+.cm-s-default .cm-operator, .cm-operator,
+.cm-s-default .cm-bracket, .cm-bracket,
+.cm-s-default .cm-punctuation, .cm-punctuation { color: var(--punct); }
+
+/* ── Page ─────────────────────────────────────────────────────────────────────── */
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg);
+       font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+
+/* ── Shell: a top bar with search, and a sidebar of grouped pages (the Databricks
+   workspace layout, in Streamhouse's colours). The sidebar collapses to icons. ───── */
+:root { --top: 48px; --side: 216px; }
+:root[data-sidebar="collapsed"] { --side: 56px; }
+@media (max-width: 900px) { :root { --side: 56px; } }
+.wicon { width: 16px; height: 16px; flex: none; }
+
+.topbar { position: fixed; inset: 0 0 auto 0; height: var(--top); z-index: 40; display: flex; align-items: center;
+          gap: 16px; padding: 0 14px; background: var(--panel); border-bottom: 1px solid var(--border); }
+/* The brand: Cloudera's orange wordmark, a divider, the tool's name. At least as wide as
+   the sidebar, so the search box starts where the page does; wider when the sidebar is
+   collapsed to icons. */
+.brand { min-width: calc(var(--side) - 14px); flex: none; display: flex; align-items: center; gap: 10px;
+         color: var(--fg); white-space: nowrap; }
+.brand:hover { text-decoration: none; }
+.brand-logo { height: 15px; width: auto; display: block; }
+.brand-name { font-weight: 700; font-size: 15px; letter-spacing: .01em; padding-left: 10px;
+              border-left: 1px solid var(--border); line-height: 20px; }
+.brand small { color: var(--muted); font-weight: 400; font-size: 12px; margin-left: 6px; }
+:root[data-sidebar="collapsed"] .brand small { display: none; }
+@media (max-width: 900px) { .brand small { display: none; } }
+.search { position: relative; flex: 0 1 560px; display: flex; align-items: center; }
+.search > .wicon { position: absolute; left: 10px; color: var(--muted); pointer-events: none; }
+.search input { width: 100%; padding: 6px 60px 6px 32px; background: var(--bg); border-radius: 8px; }
+.search kbd { position: absolute; right: 8px; font: 11px var(--mono); color: var(--muted); border: 1px solid var(--border);
+              border-radius: 4px; padding: 1px 5px; pointer-events: none; }
+.search .results { position: absolute; top: calc(100% + 6px); left: 0; right: 0; margin: 0; padding: 6px; list-style: none;
+                   background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
+                   box-shadow: 0 12px 36px rgba(0,0,0,.28); max-height: 60vh; overflow: auto; }
+.search .results[hidden] { display: none; }
+.search .results li a { display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 6px; color: var(--fg); }
+.search .results li a:hover, .search .results li[aria-selected="true"] a { background: var(--stmt-bg); text-decoration: none; }
+.search .results li a small { margin-left: auto; color: var(--muted); font-size: 12px; }
+.search .results li a .wicon { color: var(--muted); }
+.search .results .none { padding: 8px 10px; color: var(--muted); }
+#theme { margin-left: auto; width: 32px; height: 32px; padding: 0; font-size: 16px; line-height: 1; }
+
+.sidebar { position: fixed; top: var(--top); bottom: 0; left: 0; width: var(--side); z-index: 35; display: flex;
+           flex-direction: column; padding: 10px 8px; background: var(--panel); border-right: 1px solid var(--border);
+           overflow-y: auto; overflow-x: hidden; scrollbar-width: thin; }
+.sidebar nav { display: flex; flex-direction: column; gap: 1px; margin-top: 8px; }
+.sidebar .section { margin: 14px 10px 4px; font-size: 11px; font-weight: 600; letter-spacing: .04em;
+                    text-transform: uppercase; color: var(--muted); white-space: nowrap; }
+.sidebar a, .sidebar .collapse { display: flex; align-items: center; gap: 10px; padding: 6px 10px; border-radius: 6px;
+             color: var(--fg); font-size: 13px; white-space: nowrap; border: 0; background: none; width: 100%; text-align: left; }
+.sidebar a .wicon, .sidebar .collapse .wicon { color: var(--muted); }
+.sidebar a:hover, .sidebar .collapse:hover { background: var(--stmt-bg); text-decoration: none; }
+.sidebar a.on { background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--accent); font-weight: 600; }
+.sidebar a.on .wicon { color: var(--accent); }
+.sidebar .bottom { margin-top: auto; padding-top: 8px; border-top: 1px solid var(--border); }
+.sidebar .bottom a { font-size: 12.5px; padding: 4px 10px; }
+.sidebar .collapse { margin-top: 6px; color: var(--muted); cursor: pointer; }
+:root[data-sidebar="collapsed"] .sidebar .collapse .wicon { transform: scaleX(-1); }
+.newmenu { position: relative; }
+button.new { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; padding: 7px 10px;
+             font-weight: 600; border-radius: 8px; }
+/* Collapsed (or narrow): icons only; the section names become thin rules. */
+:root[data-sidebar="collapsed"] .sidebar :is(nav, .bottom, button.new) span, :root[data-sidebar="collapsed"] .sidebar .section { display: none; }
+:root[data-sidebar="collapsed"] .sidebar nav .section + a { margin-top: 10px; }
+:root[data-sidebar="collapsed"] .sidebar :is(nav, .bottom) a, :root[data-sidebar="collapsed"] .sidebar .collapse { justify-content: center; padding: 8px 0; }
+@media (max-width: 900px) {
+  .sidebar :is(nav, .bottom, button.new) span, .sidebar .section { display: none; }
+  .sidebar :is(nav, .bottom) a, .sidebar .collapse { justify-content: center; padding: 8px 0; }
+  .sidebar .collapse { display: none; }
+}
+
+/* Menus: "+ New" in the sidebar (Streamhouse's Components menu look). */
+/* Fixed, not absolute: the sidebar scrolls and clips what overflows it. */
+.wlist { position: fixed; left: 8px; top: calc(var(--top) + 52px); z-index: 50; width: 320px;
+         padding: 6px; background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
+         box-shadow: 0 12px 36px rgba(0,0,0,.28); }
+.wlist[hidden] { display: none; }
+.wlist a, .wlist button { display: flex; align-items: center; gap: 12px; padding: 8px 10px; border-radius: 6px; width: 100%;
+           color: var(--fg); text-decoration: none; font-size: 13px; outline: none; border: 0; background: none; text-align: left; }
+.wlist a:hover, .wlist a:focus-visible, .wlist button:hover, .wlist button:focus-visible { background: var(--stmt-bg); text-decoration: none; }
+.wlist a:focus-visible, .wlist button:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); }
+.wlist .wicon { width: 20px; height: 20px; color: var(--muted); }
+.wlist b { display: block; font-weight: 600; }
+.wlist small { display: block; color: var(--muted); font-size: 12px; line-height: 1.35; }
+
+dialog { border: 1px solid var(--border); border-radius: 12px; background: var(--panel); color: var(--fg);
+         padding: 18px 20px; width: min(420px, calc(100vw - 32px)); box-shadow: 0 20px 50px rgba(0,0,0,.35); }
+dialog::backdrop { background: rgba(0,0,0,.35); }
+dialog h2 { margin-top: 0; }
+
+body { padding: var(--top) 0 0 var(--side); }
+main { max-width: 1280px; margin: 0 auto; padding: 18px 20px 60px; }
+main > h1 { font-size: 20px; margin: 4px 0 6px; }
+main h1 small, main h2 small { color: var(--muted); font-weight: 400; font-size: 13px; }
+h2 { font-size: 15px; margin: 24px 0 8px; }
+.lead { color: var(--muted); max-width: 900px; margin-top: 0; }
+.muted { color: var(--muted); } .small { font-size: 12px; } .big { font-size: 22px; }
+.mono, textarea.mono, input.mono { font-family: var(--mono); font-size: 12.5px; }
+.error { color: var(--err); }
+
+/* ── Controls (Streamhouse buttons and selects) ────────────────────────────────── */
+input, select, textarea, button { font: inherit; color: var(--fg); background: var(--panel);
+  border: 1px solid var(--border); border-radius: 6px; }
+input, select, textarea { padding: 6px 8px; }
+input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-visible {
+  outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
+input::placeholder, textarea::placeholder { color: var(--muted); }
+input[type="checkbox"] { accent-color: var(--accent); }
+button { padding: 6px 12px; cursor: pointer; }
+button:hover:not(:disabled) { border-color: var(--muted); }
+button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
+button.primary:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 88%, #000); border-color: transparent; }
+button.danger { color: var(--err); border-color: color-mix(in srgb, var(--err) 45%, var(--border)); }
+button.danger:hover:not(:disabled) { background: var(--err-bg); border-color: var(--err); }
+button:disabled { opacity: .5; cursor: default; }
+textarea { width: 100%; }
+table.form input { width: 100%; } input.wide { min-width: 420px; } input.num { width: 80px; }
+label { display: block; font-size: 13px; color: var(--muted); margin: 6px 0; }
+label input, label select, label textarea { display: block; width: 100%; margin-top: 3px; }
+label.inline { display: inline-flex; gap: 6px; align-items: center; margin-right: 14px; color: var(--fg); }
+label.inline input { display: inline; width: auto; margin: 0; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; }
+.grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 0 16px; align-items: end; }
+.toolbar { display: flex; gap: 8px; align-items: center; margin: 10px 0; flex-wrap: wrap; }
+.toolbar .spacer { flex: 1; }
+.toolbar label { display: inline-flex; gap: 6px; align-items: center; margin: 0; color: var(--fg); }
+.toolbar label input { display: inline; width: auto; margin: 0; }
+
+/* ── Panels and tables ──────────────────────────────────────────────────────────── */
+.cards { display: grid; grid-template-columns: 3fr 2fr; gap: 16px; }
+.card { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 4px 16px 12px; margin: 10px 0; }
+.card h2 { margin-top: 12px; }
+table { border-collapse: separate; border-spacing: 0; width: 100%; background: var(--panel);
+        border: 1px solid var(--border); border-radius: 8px; margin: 8px 0; overflow: hidden; }
+th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
+tr:last-child > td { border-bottom: 0; }
+th { background: var(--panel); color: var(--muted); font-weight: 600; font-size: 12px; }
+thead th { border-bottom: 1px solid var(--border); }
+tbody tr:hover > td { background: color-mix(in srgb, var(--stmt-bg) 55%, transparent); }
+table.form td { padding: 4px 8px; } table.form tbody tr:hover > td { background: none; }
+td.type { color: var(--muted); font-size: 12px; white-space: nowrap; }
+td.actions { white-space: nowrap; text-align: right; } td.actions form { display: inline; margin-left: 6px; }
+td.null { color: var(--muted); font-style: italic; }
+.scroll { overflow-x: auto; }
+.scroll table { width: max-content; min-width: 100%; }
+.scroll td, .scroll th { white-space: nowrap; }
+tr.off td { color: var(--muted); } tr.off td strong { font-weight: 500; }
+
+/* Results grids (Explore, Preview): Streamhouse's mono result tables. */
+table.grid { font-family: var(--mono); font-size: 12px; }
+table.grid th, table.grid td { padding: 4px 10px; }
+
+/* ── State: green running, amber on its way, red failed (Streamhouse pipeline page) ── */
+.state { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600;
+         padding: 1px 9px 1px 7px; border-radius: 999px; border: 1px solid var(--border); color: var(--muted);
+         white-space: nowrap; }
+.state::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; flex: none; }
+.state.running, .state.done, .state.finished {
+  color: var(--ok); border-color: color-mix(in srgb, var(--ok) 45%, var(--border));
+  background: color-mix(in srgb, var(--ok) 12%, var(--panel)); }
+.state.failed, .state.failing, .state.rejected, .state.canceled, .state.cancelled {
+  color: var(--err); border-color: color-mix(in srgb, var(--err) 45%, var(--border)); background: var(--err-bg); }
+.state.restarting, .state.initializing, .state.created, .state.awaiting-approval, .state.canceling, .state.reconciling {
+  color: var(--warn); border-color: color-mix(in srgb, var(--warn) 45%, var(--border));
+  background: color-mix(in srgb, var(--warn) 10%, var(--panel)); }
+.state.restarting::before, .state.initializing::before, .state.created::before { animation: pulse 1.6s ease-in-out infinite; }
+.state.none { border-style: dashed; font-weight: 500; }
+.state.none::before { background: transparent; border: 1.5px solid currentColor; width: 5px; height: 5px; }
+@keyframes pulse { 50% { opacity: .3; } }
+@media (prefers-reduced-motion: reduce) { .state::before { animation: none !important; } }
+.badge { font-size: 11px; padding: 1px 7px; border-radius: 999px; margin-left: 6px; border: 1px solid; white-space: nowrap; }
+.badge.warn { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 45%, var(--border));
+              background: color-mix(in srgb, var(--warn) 10%, var(--panel)); }
+
+/* ── Messages ──────────────────────────────────────────────────────────────────── */
+.flash { padding: 9px 12px; border-radius: 6px; margin: 8px 0; white-space: pre-wrap;
+         border: 1px solid var(--border); border-left: 3px solid var(--muted); background: var(--panel); }
+.flash.ok { border-left-color: var(--ok); background: color-mix(in srgb, var(--ok) 10%, var(--panel)); }
+.flash.error { border-left-color: var(--err); background: var(--err-bg); color: var(--err); }
+.flash.info { border-left-color: var(--accent); background: var(--stmt-bg); }
+.flash pre { margin: 0; white-space: pre-wrap; font-family: var(--mono); font-size: 12px; }
+
+/* ── SQL: a statement panel, tinted with a bar on the left, highlighted like the editor ── */
+pre.sql { margin: 8px 0; padding: 12px 14px; background: var(--stmt-bg); color: var(--fg);
+          border: 1px solid var(--border); border-left: 3px solid var(--accent); border-radius: 6px;
+          font: 12.5px/1.55 var(--mono); overflow: auto; tab-size: 4; }
+
+/* The Explore editor (CodeMirror, when it loads; a plain textarea otherwise). */
+.CodeMirror { height: auto; min-height: 140px; border: 1px solid var(--border); border-radius: 6px;
+              background: var(--panel); color: var(--fg); font-family: var(--mono); font-size: 13px; }
+.CodeMirror-scroll { min-height: 140px; max-height: 50vh; }
+.CodeMirror-focused { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
+.CodeMirror-gutters { background: var(--panel); border-right: 1px solid var(--border); }
+.CodeMirror-linenumber { color: var(--muted); }
+.CodeMirror-cursor { border-left-color: var(--fg); }
+.CodeMirror-selected, .CodeMirror-focused .CodeMirror-selected { background: color-mix(in srgb, var(--accent) 22%, transparent); }
+kbd { font-family: var(--mono); font-size: 11px; padding: 0 4px; border: 1px solid var(--border); border-radius: 3px; }
+
+/* Example queries as chips. */
+.chip { display: inline-block; margin: 0 6px 6px 0; padding: 3px 10px; border: 1px solid var(--border);
+        border-radius: 999px; background: var(--panel); color: var(--fg); font-size: 12.5px; }
+.chip:hover { border-color: var(--accent); color: var(--accent); text-decoration: none; }
+
+/* Shown while a request runs (Preview); Streamhouse's spinner. */
+.waiting { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 13px; padding: 8px 0; }
+.spinner { flex: none; width: 14px; height: 14px; border-radius: 50%;
+           border: 2px solid var(--border); border-top-color: var(--accent); animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 2.4s; } }
+
+@media (max-width: 800px) {
+  .cards, .grid2, .grid3 { grid-template-columns: 1fr; }
+  input.wide { min-width: 0; }
+}
+
+/* ── Diagram page (Streamhouse pipeline.html: boxes, regions, moving edges) ─────── */
+main.wide { max-width: none; }
+.diagram { overflow-x: auto; padding: 8px 0; border: 1px solid var(--border); border-radius: 10px;
+           background: radial-gradient(circle, color-mix(in srgb, var(--border) 70%, transparent) 1px, transparent 1.2px) 0 0 / 22px 22px, var(--bg); }
+.diagram svg { display: block; margin: 0 auto; height: auto;
+               font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+.empty-diagram { padding: 24px; text-align: center; }
+.diagram .col-title { fill: var(--muted); font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; }
+.diagram .band { fill: color-mix(in srgb, var(--fg) 3%, transparent); stroke: var(--border); stroke-width: 1.2; stroke-dasharray: 5 4; }
+.diagram .band.shared { fill: color-mix(in srgb, var(--hbase) 6%, transparent); }
+.diagram .band-label { fill: var(--muted); font-size: 11px; font-weight: 600; letter-spacing: .06em; }
+.diagram a:hover .band-label { fill: var(--accent); }
+/* Boxes: solid, whatever band they sit in; a strip in the technology's colour. */
+.diagram .box { fill: var(--panel); stroke: var(--border); stroke-width: 1.5; transition: stroke .2s, opacity .2s; }
+.diagram .strip { stroke: none; }
+.diagram .strip.kafka, .diagram .kind.kafka { fill: var(--kafka); }
+.diagram .strip.flink, .diagram .kind.flink { fill: var(--flink); }
+.diagram .strip.iceberg, .diagram .kind.iceberg { fill: var(--iceberg); }
+.diagram .strip.hbase, .diagram .kind.hbase { fill: var(--hbase); }
+.diagram .strip.postgres, .diagram .kind.postgres { fill: var(--num); }
+.diagram .kind { font-size: 10px; font-weight: 700; letter-spacing: .06em; }
+.diagram .name { fill: var(--fg); font-size: 13px; font-weight: 600; }
+.diagram .name.mono { font-family: var(--mono); font-size: 12px; font-weight: 500; }
+.diagram .state { fill: var(--muted); font-size: 11.5px; }
+.diagram .stale { fill: var(--warn); }
+.diagram .dot { fill: var(--muted); }
+.diagram a.node { cursor: pointer; outline: none; }
+.diagram a.node:hover .box, .diagram a.node:focus-visible .box { stroke: var(--accent); }
+.diagram a.node:focus-visible .box { stroke-width: 2.5; }
+/* Job states (Streamhouse's box states). */
+.diagram .st-running .box { stroke: var(--ok); stroke-width: 2; fill: var(--live-bg); }
+.diagram .st-running .dot { fill: var(--ok); } .diagram .st-running .state { fill: var(--ok); }
+.diagram .st-starting .box { stroke: var(--warn); stroke-width: 2; animation: dpulse 1.6s ease-in-out infinite; }
+.diagram .st-starting .dot { fill: var(--warn); } .diagram .st-starting .state { fill: var(--warn); }
+.diagram .st-failing .box { stroke: var(--err); stroke-width: 2; }
+.diagram .st-failing .dot { fill: var(--err); } .diagram .st-failing .state { fill: var(--err); }
+.diagram .st-off .box, .diagram .st-not-deployed .box, .diagram .st-stopped .box { stroke-dasharray: 5 4; }
+.diagram .st-off .name, .diagram .st-off .kind, .diagram .st-not-deployed .name { opacity: .55; }
+@keyframes dpulse { 50% { stroke-opacity: .35; } }
+/* Edges: solid when idle; a moving dash when their job runs. Lookups and the scored.*
+   topic pattern keep a dash of their own. */
+.diagram .edge { fill: none; stroke: var(--muted); stroke-width: 1.5; opacity: .7; transition: opacity .2s; }
+.diagram .edge.lookup { stroke-dasharray: 2 4; stroke-linecap: round; }
+.diagram .edge.pattern { stroke-dasharray: 1 5; stroke-linecap: round; stroke-width: 1.8; }
+.diagram .edge.running { stroke: var(--ok); stroke-width: 2; opacity: 1; }
+.diagram .edge.data.running { stroke-dasharray: 7 5; animation: dflow .9s linear infinite; }
+.diagram .edge.lookup.running, .diagram .edge.pattern.running { animation: dflow 1.4s linear infinite; }
+.diagram .edge.starting { stroke: var(--warn); stroke-width: 2; opacity: 1; }
+.diagram .edge.failing { stroke: var(--err); stroke-width: 2; opacity: 1; }
+.diagram .head.idle { fill: var(--muted); } .diagram .head.running { fill: var(--ok); }
+.diagram .head.starting { fill: var(--warn); } .diagram .head.failing { fill: var(--err); }
+.diagram .edge-label { fill: var(--muted); font-size: 10.5px; font-family: var(--mono);
+                       paint-order: stroke fill; stroke: var(--bg); stroke-width: 4px; stroke-linejoin: round; }
+@keyframes dflow { to { stroke-dashoffset: -12; } }
+/* Hover or focus: the node, its edges and its neighbours stay; the rest fades. */
+.diagram svg.focus .node:not(.hl) { opacity: .3; }
+.diagram svg.focus .edge:not(.hl) { opacity: .08; }
+.diagram svg.focus .edge-label { opacity: .2; }
+.diagram svg.focus .edge.hl { opacity: 1; stroke-width: 2.4; }
+@media (prefers-reduced-motion: reduce) {
+  .diagram .edge.running, .diagram .st-starting .box { animation: none; }
+}
+/* Legend (Streamhouse pipeline.html). */
+.dlegend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 10px; font-size: 12px; color: var(--muted); }
+.dlegend > span { display: inline-flex; align-items: center; gap: 6px; }
+.dlegend .lg-sep { width: 1px; height: 14px; background: var(--border); }
+.dlegend i { display: inline-block; }
+.dlegend .lg-box { width: 20px; height: 11px; border-radius: 3px; border: 1.5px solid var(--border); background: var(--panel); }
+.dlegend .lg-box.running { border-color: var(--ok); background: var(--live-bg); }
+.dlegend .lg-box.starting { border-color: var(--warn); }
+.dlegend .lg-box.failing { border-color: var(--err); }
+.dlegend .lg-box.idle { border-style: dashed; }
+.dlegend .lg-line { width: 24px; height: 0; border-top: 2px solid var(--muted); }
+.dlegend .lg-line.data { border-top: 2px dashed var(--ok); }
+.dlegend .lg-line.lookup { border-top: 2px dotted var(--muted); }
+.dlegend .lg-line.pattern { border-top: 2px dotted var(--muted); width: 24px; opacity: .8; }
+.dlegend .lg-tech { width: 4px; height: 14px; border-radius: 2px; }
+.dlegend .lg-tech.kafka { background: var(--kafka); } .dlegend .lg-tech.flink { background: var(--flink); }
+.dlegend .lg-tech.iceberg { background: var(--iceberg); } .dlegend .lg-tech.hbase { background: var(--hbase); }
+.dlegend .lg-tech.postgres { background: var(--num); }
+.diagram .others { fill: var(--muted); font-style: italic; }
+#sourcePick { min-width: 180px; }
+
+/* Repeatable rows: "+ Add …" under a table, × to drop a row not saved yet. */
+.add-row { margin: 2px 0 10px; font-size: 13px; color: var(--accent); border-style: dashed; }
+.add-row:hover:not(:disabled) { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, var(--panel)); }
+button.remove-row { padding: 2px 8px; color: var(--muted); line-height: 1.2; }
+button.remove-row:hover:not(:disabled) { color: var(--err); border-color: var(--err); }
+table.form td.row-ctl { width: 1%; white-space: nowrap; text-align: center; }
+
+/* Tabs (the source page): Streamhouse's tab look, an accent underline on the open tab. */
+.tabs { display: flex; gap: 2px; margin: 14px 0 0; border-bottom: 1px solid var(--border);
+        overflow-x: auto; scrollbar-width: none; }
+.tabs::-webkit-scrollbar { display: none; }
+.tabs [role="tab"] { border: 0; border-bottom: 2px solid transparent; border-radius: 6px 6px 0 0;
+                     background: none; color: var(--muted); padding: 8px 14px; margin-bottom: -1px;
+                     font-weight: 500; white-space: nowrap; display: inline-flex; align-items: center; gap: 7px; }
+.tabs [role="tab"]:hover { color: var(--fg); background: var(--stmt-bg); }
+.tabs [role="tab"][aria-selected="true"] { color: var(--accent); border-bottom-color: var(--accent); font-weight: 600; }
+.tabs [role="tab"]:focus-visible { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--accent) 35%, transparent); }
+.tabs .count { font-size: 11px; font-weight: 600; min-width: 18px; padding: 0 6px; border-radius: 999px;
+               background: var(--stmt-bg); color: var(--muted); text-align: center; line-height: 17px; }
+.tabs [aria-selected="true"] .count { background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); }
+.tabs .count.on { color: var(--ok); background: color-mix(in srgb, var(--ok) 14%, transparent); }
+.tab-panel { padding: 16px 0 4px; }
+.tab-panel[hidden] { display: none; }
+.tab-intro { margin: 0 0 10px; }
+
+/* A profile's window: a number and its unit, side by side. */
+td.window-cell { white-space: nowrap; }
+td.window-cell input.num { width: 72px; }
+td.window-cell select { margin-left: 4px; }
+
+/* ── Home: Get started cards, then Recents and Popular side by side ─────────────── */
+.home-title { font-size: 22px !important; margin: 4px 0 14px !important; }
+.tile { display: inline-grid; place-items: center; width: 34px; height: 34px; flex: none; border-radius: 8px;
+        color: var(--muted); background: var(--stmt-bg); }
+.tile .wicon { width: 18px; height: 18px; }
+.tile.big { width: 56px; height: 56px; border-radius: 10px; }
+.tile.big .wicon { width: 28px; height: 28px; }
+/* Each kind keeps one colour: the technology colours of the diagram on a light wash. */
+.tile-source  { color: var(--kafka);   background: color-mix(in srgb, var(--kafka) 14%, var(--panel)); }
+.tile-profile { color: var(--flink);   background: color-mix(in srgb, var(--flink) 16%, var(--panel)); }
+.tile-table   { color: var(--iceberg); background: color-mix(in srgb, var(--iceberg) 14%, var(--panel)); }
+.tile-intel, .tile-rules { color: var(--hbase); background: color-mix(in srgb, var(--hbase) 14%, var(--panel)); }
+.tile-job     { color: var(--accent);  background: color-mix(in srgb, var(--accent) 12%, var(--panel)); }
+.tile-recent  { color: var(--num);     background: color-mix(in srgb, var(--num) 14%, var(--panel)); }
+.tile-popular { color: var(--ok);      background: color-mix(in srgb, var(--ok) 14%, var(--panel)); }
+
+.started { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 18px; margin-bottom: 18px; }
+.started .card { display: flex; gap: 14px; align-items: flex-start; }
+.started b { display: block; margin-top: 2px; }
+.started p { margin: 4px 0 6px; font-size: 13px; }
+.health { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; font-size: 13px; margin: 6px 0 18px; }
+.health a { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
+
+.panels { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 24px; }
+.panel { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px 10px; }
+.panel h2 { display: flex; align-items: center; gap: 12px; font-size: 19px; font-weight: 600; margin: 0 0 6px; }
+.panel h2 .info { margin-left: auto; color: var(--muted); display: inline-flex; cursor: help; }
+.panel h2 .info .wicon { width: 18px; height: 18px; }
+.objs { list-style: none; margin: 0; padding: 0; }
+.objs li { border-top: 1px solid var(--border); }
+.objs .empty { padding: 14px 4px; font-size: 13px; }
+.obj { display: flex; align-items: center; }
+.obj > a { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; padding: 8px 6px; color: var(--fg); border-radius: 6px; }
+.obj > a:hover { background: var(--stmt-bg); text-decoration: none; }
+.obj .what { min-width: 0; display: flex; flex-direction: column; }
+.obj .name { display: flex; align-items: center; gap: 6px; font-size: 13.5px; }
+.obj .name > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.obj small { color: var(--muted); font-size: 12px; }
+.obj .pop { display: inline-flex; color: var(--ok); }
+.obj .pop .wicon, .obj .fav-mark .wicon { width: 13px; height: 13px; }
+.obj .fav-mark { display: none; color: #e0a800; }
+.obj .fav-mark .wicon { fill: currentColor; }
+.obj.is-fav .fav-mark { display: inline-flex; }
+/* The star button shows on hover or focus, and stays lit on a favourite. */
+.obj .fav { border: 0; background: none; padding: 6px; color: var(--muted); opacity: 0; }
+.obj:hover .fav, .obj .fav:focus-visible { opacity: 1; }
+.obj.is-fav .fav { color: #e0a800; }
+.obj.is-fav .fav .wicon { fill: currentColor; }
+.more { display: inline-block; margin: 8px 6px 2px; font-size: 13px; }

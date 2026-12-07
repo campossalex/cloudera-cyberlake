@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block body %}
+<h1>On-demand enrichment</h1>
+<p class="lead">Re-enrich a slice of the Parsed Log with the indicator versions that were valid at each event's time. A request needs approval; on approval the console submits a Flink batch job, which writes a new Iceberg table <span class="mono">ondemand.&lt;request id&gt;</span>. At most {{ max_hours }} hours per request.</p>
+
+<form method="post" class="card">
+  <h2>New request</h2>
+  <div class="grid3">
+    <label>From (UTC) <input name="start_ts" value="{{ default_start }}" class="mono"></label>
+    <label>To (UTC) <input name="end_ts" value="{{ default_end }}" class="mono"></label>
+    <label>Reason <input name="reason" placeholder="Incident INC-1234"></label>
+  </div>
+  <p>Sources:
+    {% for s in sources %}<label class="inline"><input type="checkbox" name="sources" value="{{ s }}" checked> {{ s }}</label>{% endfor %}
+  </p>
+  <div class="toolbar"><button class="primary">Request</button></div>
+</form>
+
+<h2>Requests</h2>
+<table>
+  <thead><tr><th>Id</th><th>Range</th><th>Sources</th><th>Reason</th><th>Status</th><th>Result</th><th></th></tr></thead>
+  {% for r in reqs %}
+  <tr>
+    <td class="mono">{{ r.id }}</td>
+    <td class="mono">{{ r.start_ts }} → {{ r.end_ts }}</td>
+    <td>{{ r.sources }}</td><td>{{ r.reason }}</td>
+    <td><span class="state {{ r.status|replace(' ', '-') }}">{{ r.status }}</span>{% if r.error %}<div class="small error">{{ r.error[:300] }}</div>{% endif %}</td>
+    <td>{% if r.table_name %}<a href="{{ url_for('explore', sql='SELECT * FROM ' ~ r.table_name ~ ' WHERE ti_tag IS NOT NULL ORDER BY ts DESC LIMIT 100') }}" class="mono">{{ r.table_name }}</a>{% endif %}</td>
+    <td class="actions">
+      {% if r.status == 'awaiting approval' %}
+      <form method="post" action="{{ url_for('ondemand_approve', rid=r.id) }}"><button class="primary">Approve and run</button></form>
+      <form method="post" action="{{ url_for('ondemand_reject', rid=r.id) }}"><button class="danger">Reject</button></form>
+      {% endif %}
+    </td>
+  </tr>
+  {% else %}<tr><td colspan="7" class="muted">No requests yet.</td></tr>{% endfor %}
+</table>
+{% endblock %}

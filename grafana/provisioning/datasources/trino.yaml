@@ -1,0 +1,11 @@
+# The lakehouse through Trino (plugin trino-datasource), for ad-hoc queries in Grafana's
+# Explore: the dashboard itself reads PostgreSQL (postgres.yaml). No default catalog or schema:
+# panel SQL names every table in full, cyberlake.<stage>.<table>, as everywhere else.
+apiVersion: 1
+datasources:
+  - name: Trino (cyberlake)
+    uid: trino
+    type: trino-datasource
+    access: proxy
+    url: http://trino:8080
+    editable: true

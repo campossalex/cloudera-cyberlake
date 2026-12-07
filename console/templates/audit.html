@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block body %}
+<h1>Audit log</h1>
+<p class="lead">Every configuration save, deployment, retroactive update and on-demand decision, newest first.</p>
+<table>
+  <thead><tr><th>When (UTC)</th><th>Action</th><th>Detail</th></tr></thead>
+  {% for r in rows %}<tr><td class="mono">{{ r.at.strftime('%Y-%m-%d %H:%M:%S') }}</td><td>{{ r.action }}</td><td class="mono">{{ r.detail }}</td></tr>{% endfor %}
+</table>
+{% endblock %}

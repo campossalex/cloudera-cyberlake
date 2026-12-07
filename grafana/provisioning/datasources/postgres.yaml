@@ -1,0 +1,21 @@
+# The dashboards' data: per-minute rollups in PostgreSQL (schema dash of the console's
+# database), written by the Flink job cyber.dashboards. Read-only login `grafana`, created by
+# the console (store.ensure_dash). Millisecond queries, unlike Trino over many small files.
+apiVersion: 1
+datasources:
+  - name: Cyber dashboards (PostgreSQL)
+    uid: cyberdash
+    type: grafana-postgresql-datasource
+    access: proxy
+    url: catalog-db:5432
+    user: grafana
+    isDefault: true
+    editable: true
+    jsonData:
+      database: cyber
+      sslmode: disable
+      postgresVersion: 1700
+      timescaledb: false
+      timeInterval: 1m
+    secureJsonData:
+      password: grafana

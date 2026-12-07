@@ -1,0 +1,1252 @@
+{
+  "uid": "cyber-overview",
+  "title": "Cybersec overview",
+  "description": "Events, scores, threat intel and profiles: per-minute rollups in PostgreSQL (schema dash), written by the Flink job cyber.dashboards.",
+  "tags": [
+    "cybersec"
+  ],
+  "timezone": "utc",
+  "editable": true,
+  "graphTooltip": 1,
+  "refresh": "30s",
+  "time": {
+    "from": "now-6h",
+    "to": "now"
+  },
+  "timepicker": {
+    "refresh_intervals": [
+      "30s",
+      "1m",
+      "5m",
+      "15m"
+    ]
+  },
+  "schemaVersion": 39,
+  "templating": {
+    "list": [
+      {
+        "name": "source",
+        "label": "Source",
+        "type": "query",
+        "datasource": {
+          "type": "grafana-postgresql-datasource",
+          "uid": "cyberdash"
+        },
+        "query": "SELECT DISTINCT source FROM dash.events_minute ORDER BY 1",
+        "definition": "SELECT DISTINCT source FROM dash.events_minute ORDER BY 1",
+        "multi": true,
+        "includeAll": true,
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "refresh": 2,
+        "sort": 1
+      }
+    ]
+  },
+  "links": [
+    {
+      "title": "CyberLake console",
+      "type": "link",
+      "url": "http://localhost:8090/",
+      "targetBlank": true,
+      "icon": "external link"
+    }
+  ],
+  "panels": [
+    {
+      "type": "row",
+      "title": "Overview",
+      "collapsed": false,
+      "panels": [],
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 1
+      },
+      "id": 1
+    },
+    {
+      "type": "stat",
+      "title": "Events",
+      "description": "Events indexed in the time range, all chosen sources.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "cyberdash"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "cyberdash"
+          },
+          "rawSql": "SELECT COALESCE(sum(events), 0) AS events FROM dash.events_minute WHERE $__timeFilter(minute) AND source IN ($source)",
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "value",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 1,
+        "w": 4,
+        "h": 4
+      },
+      "id": 2
+    },
+    {
+      "type": "stat",
+      "title": "High-score events",
+      "description": "Events with cyberscore 70 or more (a threat-intel hit alone scores 70).",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "cyberdash"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "cyberdash"
+          },
+          "rawSql": "SELECT COALESCE(sum(high_score), 0) AS high FROM dash.events_minute WHERE $__timeFilter(minute) AND source IN ($source)",
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "value",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "gridPos": {
+        "x": 4,
+        "y": 1,
+        "w": 4,
+        "h": 4
+      },
+      "id": 3
+    },
+    {
+      "type": "stat",
+      "title": "Threat-intel hits",
+      "description": "Events tagged by an indicator as they arrived.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "cyberdash"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "cyberdash"
+          },
+          "rawSql": "SELECT COALESCE(sum(ti_hits), 0) AS hits FROM dash.events_minute WHERE $__timeFilter(minute) AND source IN ($source)",
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "value",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "gridPos": {
+        "x": 8,
+        "y": 1,
+        "w": 4,
+        "h": 4
+      },
+      "id": 4
+    },
+    {
+      "type": "stat",
+      "title": "Peak hosts per minute",
+      "description": "The most distinct source hosts seen in one minute (per source, added up).",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "cyberdash"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "cyberdash"
+          },
+          "rawSql": "SELECT COALESCE(max(h), 0) AS hosts FROM (\n  SELECT minute, sum(hosts) AS h FROM dash.events_minute WHERE $__timeFilter(minute) AND source IN ($source) GROUP BY minute) m",
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "purple"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "value",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 1,
+        "w": 4,
+        "h": 4
+      },
+      "id": 5
+    },
+    {
+      "type": "stat",
+      "title": "Active indicators",
+      "description": "Indicators whose newest version is valid now.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "cyberdash"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "cyberdash"
+          },
+          "rawSql": "SELECT count(*) AS active FROM dash.indicators\nWHERE op <> 'expire' AND (start_ts IS NULL OR start_ts <= (now() AT TIME ZONE 'UTC')) AND (end_ts IS NULL OR end_ts > (now() AT TIME ZONE 'UTC'))",
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "orange"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "value",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 1,
+        "w": 4,
+        "h": 4
+      },
+      "id": 6
+    },
+    {
+      "type": "stat",
+      "title": "Changes not applied",
+      "description": "Indicator changes not yet applied to past events (Threat intel \u2192 Apply retroactively).",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "cyberdash"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "cyberdash"
+          },
+          "rawSql": "SELECT count(*) AS pending FROM dash.indicator_changes WHERE applied_at IS NULL",
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "value",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "gridPos": {
+        "x": 20,
+        "y": 1,
+        "w": 4,
+        "h": 4
+      },
+      "id": 7
+    },
+    {
+      "type": "row",
+      "title": "Volume and score",
+      "collapsed": false,
+      "panels": [],
+      "gridPos": {
+        "x": 0,
+        "y": 5,
+        "w": 24,
+        "h": 1
+      },
+      "id": 8
+    },
+    {
+      "type": "timeseries",
+      "title": "Events per minute by source",
+      "description": "Indexed events per minute, one line per source.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "cyberdash"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "cyberdash"
+          },
+          "rawSql": "SELECT $__timeGroupAlias(minute, '1m'), source AS metric, sum(events) AS value\nFROM dash.events_minute WHERE $__timeFilter(minute) AND source IN ($source)\nGROUP BY 1, 2 ORDER BY 1",
+          "format": "time_series",
+          "rawQuery": true,
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 12,
+            "showPoints": "never",
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 6,
+        "w": 12,
+        "h": 8
+      },
+      "id": 9
+    },
+    {
+      "type": "timeseries",
+      "title": "High-score events per minute",
+      "description": "Events scoring 70 or more, per minute and source.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "cyberdash"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "cyberdash"
+          },
+          "rawSql": "SELECT $__timeGroupAlias(minute, '1m'), source AS metric, sum(high_score) AS value\nFROM dash.events_minute WHERE $__timeFilter(minute) AND source IN ($source)\nGROUP BY 1, 2 ORDER BY 1",
+          "format": "time_series",
+          "rawQuery": true,
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 12,
+            "showPoints": "never",
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 6,
+        "w": 12,
+        "h": 8
+      },
+      "id": 10
+    },
+    {
+      "type": "bargauge",
+      "title": "Score distribution",
+      "description": "How many events fall in each score band.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "cyberdash"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "cyberdash"
+          },
+          "rawSql": "SELECT band AS score, sum(events) AS events\nFROM dash.scores_minute WHERE $__timeFilter(minute) AND source IN ($source)\nGROUP BY 1 ORDER BY min(CASE band WHEN '0' THEN 0 WHEN '1-39' THEN 1 WHEN '40-69' THEN 2 ELSE 3 END)",
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#5794F2"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "displayMode": "basic",
+        "orientation": "horizontal",
+        "valueMode": "color",
+        "showUnfilled": true,
+        "namePlacement": "left",
+        "reduceOptions": {
+          "calcs": [],
+          "fields": "",
+          "values": true
+        }
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 14,
+        "w": 8,
+        "h": 8
+      },
+      "id": 11
+    },
+    {
+      "type": "bargauge",
+      "title": "Top rules fired",
+      "description": "Scoring rules (global and per source) by the events they matched.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "cyberdash"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "cyberdash"
+          },
+          "rawSql": "SELECT rule, sum(events) AS events\nFROM dash.rules_minute WHERE $__timeFilter(minute) AND source IN ($source)\nGROUP BY 1 ORDER BY 2 DESC LIMIT 10",
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#5794F2"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "displayMode": "basic",
+        "orientation": "horizontal",
+        "valueMode": "color",
+        "showUnfilled": true,
+        "namePlacement": "left",
+        "reduceOptions": {
+          "calcs": [],
+          "fields": "",
+          "values": true
+        }
+      },
+      "gridPos": {
+        "x": 8,
+        "y": 14,
+        "w": 8,
+        "h": 8
+      },
+      "id": 12
+    },
+    {
+      "type": "piechart",
+      "title": "Events by source",
+      "description": "Share of events per source.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "cyberdash"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "cyberdash"
+          },
+          "rawSql": "SELECT source, sum(events) AS events FROM dash.events_minute WHERE $__timeFilter(minute) AND source IN ($source) GROUP BY 1 ORDER BY 2 DESC",
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "pieType": "donut",
+        "reduceOptions": {
+          "calcs": [],
+          "fields": "",
+          "values": true
+        },
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "showLegend": true,
+          "values": [
+            "value",
+            "percent"
+          ]
+        }
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 14,
+        "w": 8,
+        "h": 8
+      },
+      "id": 13
+    },
+    {
+      "type": "table",
+      "title": "Highest-scoring events",
+      "description": "The 50 riskiest events in the range (score 70 or more).",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "cyberdash"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "cyberdash"
+          },
+          "rawSql": "SELECT ts, source, src_ip, dst_ip, domain, dst_port, action, cyberscore, score_details, ti_tag\nFROM dash.high_events WHERE $__timeFilter(ts) AND source IN ($source)\nORDER BY cyberscore DESC, ts DESC LIMIT 50",
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false,
+          "reducer": [
+            "sum"
+          ],
+          "fields": ""
+        }
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 22,
+        "w": 24,
+        "h": 9
+      },
+      "id": 14
+    },
+    {
+      "type": "row",
+      "title": "Threat intel",
+      "collapsed": false,
+      "panels": [],
+      "gridPos": {
+        "x": 0,
+        "y": 31,
+        "w": 24,
+        "h": 1
+      },
+      "id": 15
+    },
+    {
+      "type": "timeseries",
+      "title": "Threat-intel hits per minute by tag",
+      "description": "Tagged events per minute, one line per indicator tag (malware, c2...), including past events a retroactive update tagged (MODIFIED).",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "cyberdash"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "cyberdash"
+          },
+          "rawSql": "SELECT $__timeGroupAlias(minute, '1m'), ti_tag AS metric, sum(events) AS value\nFROM dash.ti_minute WHERE $__timeFilter(minute) AND source IN ($source) AND ti_status <> 'CANCELLED'\nGROUP BY 1, 2 ORDER BY 1",
+          "format": "time_series",
+          "rawQuery": true,
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 12,
+            "showPoints": "never",
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 32,
+        "w": 12,
+        "h": 8
+      },
+      "id": 16
+    },
+    {
+      "type": "piechart",
+      "title": "Hits by severity",
+      "description": "Tagged events by indicator severity.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "cyberdash"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "cyberdash"
+          },
+          "rawSql": "SELECT NULLIF(ti_severity, '') AS severity, sum(events) AS events\nFROM dash.ti_minute WHERE $__timeFilter(minute) AND source IN ($source) AND ti_status <> 'CANCELLED' GROUP BY 1 ORDER BY 2 DESC",
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "pieType": "donut",
+        "reduceOptions": {
+          "calcs": [],
+          "fields": "",
+          "values": true
+        },
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "showLegend": true,
+          "values": [
+            "value",
+            "percent"
+          ]
+        }
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 32,
+        "w": 6,
+        "h": 8
+      },
+      "id": 17
+    },
+    {
+      "type": "piechart",
+      "title": "Hits by status",
+      "description": "LIVE: tagged as they arrived. MODIFIED: tagged afterwards by a retroactive update. CANCELLED: no longer inside the indicator's window (kept as a record, no longer scored).",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "cyberdash"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "cyberdash"
+          },
+          "rawSql": "SELECT ti_status AS status, sum(events) AS events\nFROM dash.ti_minute WHERE $__timeFilter(minute) AND source IN ($source) GROUP BY 1 ORDER BY 2 DESC",
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "pieType": "donut",
+        "reduceOptions": {
+          "calcs": [],
+          "fields": "",
+          "values": true
+        },
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "showLegend": true,
+          "values": [
+            "value",
+            "percent"
+          ]
+        }
+      },
+      "gridPos": {
+        "x": 18,
+        "y": 32,
+        "w": 6,
+        "h": 8
+      },
+      "id": 18
+    },
+    {
+      "type": "table",
+      "title": "Most tagged hosts",
+      "description": "Hosts reaching indicators most often.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "cyberdash"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "cyberdash"
+          },
+          "rawSql": "SELECT src_ip AS host, sum(events) AS hits, count(DISTINCT ti_ref) AS indicators,\n       string_agg(DISTINCT ti_tag, ', ') AS tags, max(minute) AS last_seen\nFROM dash.ti_minute WHERE $__timeFilter(minute) AND source IN ($source) AND ti_status <> 'CANCELLED'\nGROUP BY 1 ORDER BY 2 DESC LIMIT 15",
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false,
+          "reducer": [
+            "sum"
+          ],
+          "fields": ""
+        }
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 40,
+        "w": 8,
+        "h": 9
+      },
+      "id": 19
+    },
+    {
+      "type": "table",
+      "title": "Indicators hit",
+      "description": "Each indicator with the events and hosts it tagged.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "cyberdash"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "cyberdash"
+          },
+          "rawSql": "SELECT t.ti_ref AS ref, i.type || ' ' || i.indicator AS indicator, t.ti_tag AS tag,\n       NULLIF(t.ti_severity, '') AS severity, sum(t.events) AS hits, count(DISTINCT t.src_ip) AS hosts,\n       max(t.minute) AS last_hit\nFROM dash.ti_minute t LEFT JOIN dash.indicators i ON i.ref_id = t.ti_ref\nWHERE $__timeFilter(t.minute) AND t.source IN ($source) AND t.ti_status <> 'CANCELLED'\nGROUP BY 1, 2, 3, 4 ORDER BY 5 DESC LIMIT 15",
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false,
+          "reducer": [
+            "sum"
+          ],
+          "fields": ""
+        }
+      },
+      "gridPos": {
+        "x": 8,
+        "y": 40,
+        "w": 8,
+        "h": 9
+      },
+      "id": 20
+    },
+    {
+      "type": "table",
+      "title": "Indicator changes",
+      "description": "Every published indicator version, newest first; 'pending' changes are not yet applied to past events.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "cyberdash"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "cyberdash"
+          },
+          "rawSql": "SELECT received, ref_id AS ref, op, type, indicator, tag, severity, start_ts AS valid_from, end_ts AS valid_to,\n       CASE WHEN applied_at IS NULL THEN 'pending' ELSE 'applied' END AS retroactive\nFROM dash.indicator_changes ORDER BY received DESC LIMIT 25",
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false,
+          "reducer": [
+            "sum"
+          ],
+          "fields": ""
+        }
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 40,
+        "w": 8,
+        "h": 9
+      },
+      "id": 21
+    },
+    {
+      "type": "row",
+      "title": "Profiles",
+      "collapsed": false,
+      "panels": [],
+      "gridPos": {
+        "x": 0,
+        "y": 49,
+        "w": 24,
+        "h": 1
+      },
+      "id": 22
+    },
+    {
+      "type": "timeseries",
+      "title": "Hosts reaching the most destinations (host_activity_5m)",
+      "description": "Profile host_activity_5m: distinct destinations per host every 5 minutes, across every source. The five hosts with the highest peak.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "cyberdash"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "cyberdash"
+          },
+          "rawSql": "WITH p AS (SELECT * FROM dash.profiles WHERE profile = 'host_activity_5m' AND $__timeFilter(window_start)),\n     top AS (SELECT profile_key FROM p GROUP BY 1 ORDER BY max(value) DESC LIMIT 5)\nSELECT window_start AS time, profile_key AS metric, value\nFROM p WHERE profile_key IN (SELECT profile_key FROM top) ORDER BY 1",
+          "format": "time_series",
+          "rawQuery": true,
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "never",
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 50,
+        "w": 12,
+        "h": 8
+      },
+      "id": 23
+    },
+    {
+      "type": "timeseries",
+      "title": "Riskiest netflow hosts (netflow_host_score_1m)",
+      "description": "Profile netflow_host_score_1m: highest cyberscore per host every minute. The five highest.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "cyberdash"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "cyberdash"
+          },
+          "rawSql": "WITH p AS (SELECT * FROM dash.profiles WHERE profile = 'netflow_host_score_1m' AND $__timeFilter(window_start)),\n     top AS (SELECT profile_key FROM p GROUP BY 1 ORDER BY max(value) DESC LIMIT 5)\nSELECT window_start AS time, profile_key AS metric, value\nFROM p WHERE profile_key IN (SELECT profile_key FROM top) ORDER BY 1",
+          "format": "time_series",
+          "rawQuery": true,
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "never",
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 50,
+        "w": 12,
+        "h": 8
+      },
+      "id": 24
+    },
+    {
+      "type": "bargauge",
+      "title": "Busiest domains by bytes (proxy_domain_bytes_5m)",
+      "description": "Profile proxy_domain_bytes_5m: proxy bytes per domain.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "cyberdash"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "cyberdash"
+          },
+          "rawSql": "SELECT profile_key AS domain, sum(value) AS bytes\nFROM dash.profiles WHERE profile = 'proxy_domain_bytes_5m' AND $__timeFilter(window_start)\nGROUP BY 1 ORDER BY 2 DESC LIMIT 10",
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#5794F2"
+          },
+          "unit": "bytes"
+        },
+        "overrides": []
+      },
+      "options": {
+        "displayMode": "basic",
+        "orientation": "horizontal",
+        "valueMode": "color",
+        "showUnfilled": true,
+        "namePlacement": "left",
+        "reduceOptions": {
+          "calcs": [],
+          "fields": "",
+          "values": true
+        }
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 58,
+        "w": 12,
+        "h": 9
+      },
+      "id": 25
+    },
+    {
+      "type": "table",
+      "title": "Top host \u2192 destination pairs by bytes (pair_bytes_5m)",
+      "description": "Profile pair_bytes_5m (composite key src_ip+dst_ip over proxy and netflow): bytes per pair.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "cyberdash"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "cyberdash"
+          },
+          "rawSql": "SELECT split_part(profile_key, '|', 1) AS host, split_part(profile_key, '|', 2) AS destination,\n       sum(value) AS bytes, sum(events) AS events, max(distinct_sources) AS sources, max(window_end) AS last_window\nFROM dash.profiles WHERE profile = 'pair_bytes_5m' AND $__timeFilter(window_start)\nGROUP BY 1, 2 ORDER BY 3 DESC LIMIT 15",
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "bytes"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "bytes"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false,
+          "reducer": [
+            "sum"
+          ],
+          "fields": ""
+        }
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 58,
+        "w": 12,
+        "h": 9
+      },
+      "id": 26
+    }
+  ]
+}

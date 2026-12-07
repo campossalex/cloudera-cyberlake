@@ -1,0 +1,16 @@
+<?xml version="1.0"?>
+<?xml-stylesheet type="text/xsl" href="configuration.xsl"?>
+<configuration>
+  <!-- Pseudo-distributed: master and region server as separate daemons in one container,
+       ZooKeeper in its own container, data on a local volume. A demo, not production. -->
+  <property><name>hbase.cluster.distributed</name><value>true</value></property>
+  <property><name>hbase.rootdir</name><value>file:///data/hbase</value></property>
+  <property><name>hbase.zookeeper.quorum</name><value>zookeeper</value></property>
+  <property><name>hbase.zookeeper.property.clientPort</name><value>2181</value></property>
+  <!-- The local filesystem has no hflush/hsync: use the classic WAL writer and do not
+       insist on those capabilities. -->
+  <property><name>hbase.unsafe.stream.capability.enforce</name><value>false</value></property>
+  <property><name>hbase.wal.provider</name><value>filesystem</value></property>
+  <property><name>hbase.tmp.dir</name><value>/data/tmp</value></property>
+  <property><name>hbase.rest.port</name><value>8070</value></property>
+</configuration>
